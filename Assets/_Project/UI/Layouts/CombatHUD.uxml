@@ -1,0 +1,54 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="../Styles/RelicfallTheme.uss" />
+    <ui:VisualElement name="SafeAreaRoot" class="screen-root">
+        <ui:VisualElement class="top-bar">
+            <ui:VisualElement class="glass-panel profile-badge">
+                <ui:VisualElement name="CombatHeroPortrait" class="portrait-frame" />
+                <ui:VisualElement>
+                    <ui:Label name="CombatHeroName" text="VANCE • LVL 1" class="lvl-label" />
+                    <ui:VisualElement class="hp-track">
+                        <ui:VisualElement name="HeroHpFill" class="hp-fill" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="ult-track">
+                        <ui:VisualElement name="HeroUltFill" class="ult-fill" />
+                    </ui:VisualElement>
+                    <ui:Label name="ActStatusLabel" text="ACT I // GANTRY BREACH" class="res-caption" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement name="BossBarPanel" class="glass-panel boss-bar-container" style="display: none;">
+                <ui:Label name="BossNameLabel" text="THE FORGOTTEN GUARDIAN" class="boss-name" />
+                <ui:VisualElement class="boss-hp-track">
+                    <ui:VisualElement name="BossHpFill" class="boss-hp-fill" />
+                </ui:VisualElement>
+                <ui:VisualElement class="boss-stagger-track">
+                    <ui:VisualElement name="BossStaggerFill" class="boss-stagger-fill" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement style="align-items: flex-end;">
+                <ui:VisualElement class="row">
+                    <ui:Label name="RunTimerLabel" text="00:00" class="glass-panel offline-pill" style="color: #F3F6FA; border-color: rgba(217,180,106,0.4);" />
+                    <ui:Button name="PauseBtn" text="||" class="glass-panel offline-pill" style="color: #F3F6FA; width: 42px;" />
+                </ui:VisualElement>
+                <ui:Label name="ComboCountLabel" text="" class="combo-value" />
+                <ui:Label name="ComboRankLabel" text="" class="combo-rank" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement class="bottom-bar">
+            <ui:VisualElement name="VirtualJoystickZone" class="joystick-zone">
+                <ui:VisualElement name="VirtualJoystickKnob" class="joystick-knob" />
+            </ui:VisualElement>
+
+            <ui:VisualElement class="action-arc">
+                <ui:Button name="UltBtn" text="ULT" class="action-btn btn-ult" />
+                <ui:Button name="DodgeBtn" text="DASH" class="action-btn btn-dodge" />
+                <ui:Button name="Skill0Btn" text="S1" class="action-btn btn-skill-0" />
+                <ui:Button name="Skill1Btn" text="S2" class="action-btn btn-skill-1" />
+                <ui:Button name="Skill2Btn" text="S3" class="action-btn btn-skill-2" />
+                <ui:Button name="AttackBtn" text="ATK" class="action-btn btn-attack" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

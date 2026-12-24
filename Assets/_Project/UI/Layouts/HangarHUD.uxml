@@ -1,0 +1,55 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="../Styles/RelicfallTheme.uss" />
+    <ui:VisualElement name="SafeAreaRoot" class="screen-root">
+        <ui:VisualElement class="top-bar">
+            <ui:VisualElement name="ProfileBadge" class="glass-panel profile-badge">
+                <ui:VisualElement name="HeroPortrait" class="portrait-frame" />
+                <ui:VisualElement>
+                    <ui:Label name="PlayerLevelLabel" text="LVL 1 • HUNTER" class="lvl-label" />
+                    <ui:Label name="HeroNameLabel" text="VANCE" class="hero-title" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement class="row">
+                <ui:VisualElement class="glass-panel resource-strip">
+                    <ui:VisualElement class="res-block">
+                        <ui:Label text="FUEL CELLS" class="res-caption" />
+                        <ui:Label name="FuelValue" text="20/20" class="res-value res-gold" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="res-block">
+                        <ui:Label text="RELIC TOKENS" class="res-caption" />
+                        <ui:Label name="TokenValue" text="350" class="res-value res-cyan" />
+                    </ui:VisualElement>
+                    <ui:VisualElement>
+                        <ui:Label text="SHARDS" class="res-caption" />
+                        <ui:Label name="ShardValue" text="500" class="res-value" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:Label name="OfflineStatusBadge" text="OFFLINE READY" class="glass-panel offline-pill" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement class="middle-area">
+            <ui:VisualElement class="glass-panel class-rail">
+                <ui:Button name="ClassHunterBtn" text="HUNTER" class="class-btn class-btn--active" />
+                <ui:Button name="ClassVanguardBtn" text="VANGUARD" class="class-btn" />
+                <ui:Button name="ClassReconBtn" text="RECON" class="class-btn" />
+                <ui:Button name="ClassTechBtn" text="TECH" class="class-btn" />
+            </ui:VisualElement>
+
+            <ui:VisualElement name="DrawerMount" />
+        </ui:VisualElement>
+
+        <ui:VisualElement class="bottom-bar">
+            <ui:VisualElement class="glass-panel nav-bar">
+                <ui:Button name="NavHangarBtn" text="HANGAR" class="nav-btn nav-btn--active" />
+                <ui:Button name="NavHeroesBtn" text="HEROES" class="nav-btn" />
+                <ui:Button name="NavArmoryBtn" text="ARMORY" class="nav-btn" />
+                <ui:Button name="NavMapBtn" text="MAP" class="nav-btn" />
+                <ui:Button name="NavVaultBtn" text="VAULT" class="nav-btn" />
+            </ui:VisualElement>
+
+            <ui:Button name="DeployRunBtn" text="DEPLOY RUN&#10;3 MIN • 1 CELL" class="deploy-btn" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

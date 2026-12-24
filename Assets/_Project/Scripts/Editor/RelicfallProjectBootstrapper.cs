@@ -1,0 +1,260 @@
+#if UNITY_EDITOR
+using System.IO;
+using Relicfall.Cameras;
+using Relicfall.Combat;
+using Relicfall.Core;
+using Relicfall.Data;
+using Relicfall.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Relicfall.EditorTools
+{
+    /// <summary>
+    /// One-click Studio Project Bootstrapper for Engineers:
+    /// Generates all 4 HeroConfigSOs (linked to Arcane portraits), 4 BiomeConfigSOs,
+    /// 8 LevelConfigSOs, 8 AugmentConfigSOs, URP Stylized Materials, and wired Hangar + Combat scenes.
+    /// </summary>
+    public static class RelicfallProjectBootstrapper
+    {
+        private const string DataRoot = "Assets/_Project/ScriptableObjects";
+        private const string MatRoot = "Assets/_Project/Materials";
+        private const string SceneRoot = "Assets/_Project/Scenes";
+
+        [MenuItem("RELICFALL/1. Generate All ScriptableObjects, Materials & Scenes", false, 10)]
+        public static void GenerateFullProject()
+        {
+            EnsureFolders();
+            ConfigurePortraitImportSettings();
+            CreateStylizedMaterials();
+            var heroes = CreateHeroConfigs();
+            var biomes = CreateBiomeConfigs();
+            var levels = CreateLevelConfigs(biomes);
+            CreateAugmentConfigs();
+            CreateStarterScenes(heroes, levels[0]);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[RELICFALL] Full Unity URP project bootstrapped! Drop sculpted .fbx/.glb prefabs into HeroConfigSO & LevelConfigSO slots.");
+        }
+
+        private static void EnsureFolders()
+        {
+            string[] dirs =
+            {
+                $"{DataRoot}/Heroes",
+                $"{DataRoot}/Biomes",
+                $"{DataRoot}/Levels",
+                $"{DataRoot}/Augments",
+                MatRoot,
+                SceneRoot
+            };
+            foreach (var d in dirs)
+            {
+                if (!Directory.Exists(d)) Directory.CreateDirectory(d);
+            }
+            AssetDatabase.Refresh();
+        }
+
+        private static void ConfigurePortraitImportSettings()
+        {
+            string[] portraits = Directory.GetFiles("Assets/_Project/Art/Portraits", "*.jpg");
+            foreach (var path in portraits)
+            {
+                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (importer != null && importer.textureType != TextureImporterType.Sprite)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    importer.mipmapEnabled = false;
+                    importer.SaveAndReimport();
+                }
+            }
+        }
+
+        private static void CreateStylizedMaterials()
+        {
+            CreateMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
+            CreateMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
+            CreateMaterial("Mat_EnergySlashCyanGold", "Relicfall/EnergySlashVFX");
+            CreateMaterial("Mat_BossTelegraphRing", "Relicfall/TelegraphRing");
+            CreateMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
+        }
+
+        private static Material CreateMaterial(string name, string shaderName)
+        {
+            string path = $"{MatRoot}/{name}.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            var shader = Shader.Find(shaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
+            var mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
+        private static HeroConfigSO[] CreateHeroConfigs()
+        {
+            return new[]
+            {
+                SaveHero("Hero_Vance_Hunter", HeroClassId.Hunter, "VANCE", "Aether Blade-Drifter",
+                    "Assets/_Project/Art/Portraits/Portrait_Vance_Hunter.jpg", 0, 1150, 128, 48, 9.8f, 0.24f, false),
+                SaveHero("Hero_Kael_Vanguard", HeroClassId.Vanguard, "KAEL", "Bastion Core-Breaker",
+                    "Assets/_Project/Art/Portraits/Portrait_Kael_Vanguard.jpg", 0, 1580, 112, 82, 8.5f, 0.16f, false),
+                SaveHero("Hero_Nyx_Recon", HeroClassId.Recon, "NYX", "Dune Rail-Phantom",
+                    "Assets/_Project/Art/Portraits/Portrait_Nyx_Recon.jpg", 600, 980, 145, 38, 10.9f, 0.36f, true),
+                SaveHero("Hero_Orin_Tech", HeroClassId.Tech, "ORIN", "Relic Arc-Artificer",
+                    "Assets/_Project/Art/Portraits/Portrait_Orin_Tech.jpg", 900, 1100, 136, 54, 9.3f, 0.22f, true),
+            };
+        }
+
+        private static HeroConfigSO SaveHero(string file, HeroClassId id, string name, string title, string portraitPath,
+            int unlockCost, int hp, int atk, int def, float spd, float crit, bool ranged)
+        {
+            string path = $"{DataRoot}/Heroes/{file}.asset";
+            var so = AssetDatabase.LoadAssetAtPath<HeroConfigSO>(path) ?? ScriptableObject.CreateInstance<HeroConfigSO>();
+            so.classId = id;
+            so.heroName = name;
+            so.heroTitle = title;
+            so.unlockTokenCost = unlockCost;
+            so.portraitSprite = AssetDatabase.LoadAssetAtPath<Sprite>(portraitPath);
+            so.baseMaxHp = hp;
+            so.baseAttack = atk;
+            so.baseDefense = def;
+            so.moveSpeed = spd;
+            so.baseCritRate = crit;
+            so.isRanged = ranged;
+
+            if (AssetDatabase.GetAssetPath(so) == string.Empty) AssetDatabase.CreateAsset(so, path);
+            EditorUtility.SetDirty(so);
+            return so;
+        }
+
+        private static BiomeConfigSO[] CreateBiomeConfigs()
+        {
+            return new[]
+            {
+                SaveBiome("Biome_01_SunkenCanyons", BiomeId.SunkenCanyons, "The Sunken Canyons", "SECTOR 01", new Vector2(0.22f, 0.66f), new Color(0.79f, 0.51f, 0.33f)),
+                SaveBiome("Biome_02_GlassSaltFlats", BiomeId.GlassSaltFlats, "Glass Salt Flats", "SECTOR 02", new Vector2(0.43f, 0.34f), new Color(0.49f, 0.77f, 0.83f)),
+                SaveBiome("Biome_03_OvergrownSpire", BiomeId.OvergrownSpire, "Overgrown Spire", "SECTOR 03", new Vector2(0.65f, 0.58f), new Color(0.16f, 0.39f, 0.35f)),
+                SaveBiome("Biome_04_AshfallCaldera", BiomeId.AshfallCaldera, "Ashfall Caldera", "SECTOR 04", new Vector2(0.82f, 0.28f), new Color(0.36f, 0.13f, 0.11f)),
+            };
+        }
+
+        private static BiomeConfigSO SaveBiome(string file, BiomeId id, string name, string code, Vector2 coords, Color fog)
+        {
+            string path = $"{DataRoot}/Biomes/{file}.asset";
+            var so = AssetDatabase.LoadAssetAtPath<BiomeConfigSO>(path) ?? ScriptableObject.CreateInstance<BiomeConfigSO>();
+            so.biomeId = id;
+            so.displayName = name;
+            so.sectorCode = code;
+            so.mapNormalizedCoords = coords;
+            so.fogColor = fog;
+            if (AssetDatabase.GetAssetPath(so) == string.Empty) AssetDatabase.CreateAsset(so, path);
+            EditorUtility.SetDirty(so);
+            return so;
+        }
+
+        private static LevelConfigSO[] CreateLevelConfigs(BiomeConfigSO[] biomes)
+        {
+            return new[]
+            {
+                SaveLevel("Level_1_1_GantryBreach", "lvl_1_1", 1, "ZONE 1-A", "Gantry Breach", biomes[0], "THE FORGOTTEN GUARDIAN", BossArchetype.SpiderMech, 2600, 1),
+                SaveLevel("Level_1_2_MonolithBasin", "lvl_1_2", 2, "ZONE 1-B", "Monolith Basin", biomes[0], "IRON DREDGER MK-IV", BossArchetype.SpiderMech, 3800, 2),
+                SaveLevel("Level_2_1_MirrorHorizon", "lvl_2_1", 3, "ZONE 2-A", "Mirror Horizon", biomes[1], "HELIOS WARDEN", BossArchetype.RingSentinel, 4900, 2),
+                SaveLevel("Level_2_2_StarshipGraveyard", "lvl_2_2", 4, "ZONE 2-B", "Starship Graveyard", biomes[1], "AETHER SERAPH", BossArchetype.RingSentinel, 6400, 3),
+                SaveLevel("Level_3_1_CanopyTether", "lvl_3_1", 5, "ZONE 3-A", "Canopy Tether", biomes[2], "SYLVAN LEVIATHAN", BossArchetype.BioStalker, 8200, 3),
+                SaveLevel("Level_3_2_VeridianSanctum", "lvl_3_2", 6, "ZONE 3-B", "Veridian Sanctum", biomes[2], "VERIDIAN MATRIARCH", BossArchetype.BioStalker, 10400, 4),
+                SaveLevel("Level_4_1_ObsidianCauseway", "lvl_4_1", 7, "ZONE 4-A", "Obsidian Causeway", biomes[3], "VULCAN JUGGERNAUT", BossArchetype.CoreTitan, 13200, 4),
+                SaveLevel("Level_4_2_TheCoreThrone", "lvl_4_2", 8, "ZONE 4-B", "The Core Throne", biomes[3], "IGNIS SOVEREIGN", BossArchetype.CoreTitan, 17500, 5),
+            };
+        }
+
+        private static LevelConfigSO SaveLevel(string file, string id, int order, string code, string name, BiomeConfigSO biome,
+            string bossName, BossArchetype bossType, int bossHp, int diff)
+        {
+            string path = $"{DataRoot}/Levels/{file}.asset";
+            var so = AssetDatabase.LoadAssetAtPath<LevelConfigSO>(path) ?? ScriptableObject.CreateInstance<LevelConfigSO>();
+            so.levelId = id;
+            so.levelOrderIndex = order;
+            so.zoneCode = code;
+            so.levelName = name;
+            so.biome = biome;
+            so.difficultyRating = diff;
+            so.recommendedPower = 120 * order;
+            so.colossusBoss = new BossDefinition
+            {
+                bossId = $"boss_{order}",
+                displayName = bossName,
+                archetype = bossType,
+                maxHp = bossHp,
+                attackDamage = 85 + order * 28,
+                moveSpeed = 4.5f + order * 0.25f,
+                staggerThreshold = 140f,
+                phaseTwoHpRatio = 0.5f,
+                coreGlowColor = new Color(0.21f, 0.89f, 0.97f)
+            };
+            if (AssetDatabase.GetAssetPath(so) == string.Empty) AssetDatabase.CreateAsset(so, path);
+            EditorUtility.SetDirty(so);
+            return so;
+        }
+
+        private static void CreateAugmentConfigs()
+        {
+            SaveAugment("Aug_IonizedOverblade", "Ionized Overblade", ItemRarity.Epic, "+24% Attack Power", 0.24f, 0f, 0f, 0f, 0f);
+            SaveAugment("Aug_AetherSiphon", "Aether Siphon", ItemRarity.Rare, "Heal 35% HP immediately", 0f, 0f, 0f, 0.35f, 0.07f);
+            SaveAugment("Aug_ChronoCapacitor", "Chrono Capacitor", ItemRarity.Epic, "-28% Skill Cooldowns", 0f, 0f, 0.28f, 0f, 0f);
+            SaveAugment("Aug_ColossusBreaker", "Colossus Breaker", ItemRarity.Legendary, "+36% Attack & +15% Crit", 0.36f, 0.15f, 0f, 0f, 0f);
+        }
+
+        private static void SaveAugment(string file, string title, ItemRarity rarity, string desc, float atk, float crit, float cdr, float heal, float vamp)
+        {
+            string path = $"{DataRoot}/Augments/{file}.asset";
+            var so = AssetDatabase.LoadAssetAtPath<AugmentConfigSO>(path) ?? ScriptableObject.CreateInstance<AugmentConfigSO>();
+            so.augmentId = file;
+            so.displayName = title;
+            so.rarity = rarity;
+            so.description = desc;
+            so.attackMultiplierBonus = atk;
+            so.critRateBonus = crit;
+            so.cooldownReductionBonus = cdr;
+            so.immediateHealPercent = heal;
+            so.lifestealRatio = vamp;
+            if (AssetDatabase.GetAssetPath(so) == string.Empty) AssetDatabase.CreateAsset(so, path);
+            EditorUtility.SetDirty(so);
+        }
+
+        private static void CreateStarterScenes(HeroConfigSO[] heroes, LevelConfigSO firstLevel)
+        {
+            // 1. HangarHub Scene
+            var hangarScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
+            var camDirector = Camera.main.gameObject.AddComponent<HangarCameraDirector>();
+            var uiObj = new GameObject("HangarUI");
+            var uiDoc = uiObj.AddComponent<UIDocument>();
+            uiDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Project/UI/Layouts/HangarHUD.uxml");
+            uiObj.AddComponent<HangarUIController>();
+            EditorSceneManager.SaveScene(hangarScene, $"{SceneRoot}/HangarHub.unity");
+
+            // 2. Combat_SunkenCanyons Scene
+            var combatScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            Camera.main.gameObject.AddComponent<CombatCameraRig>();
+            var directorObj = new GameObject("RunDirector");
+            directorObj.AddComponent<RunDirector>();
+            var combatUiObj = new GameObject("CombatUI");
+            var combatDoc = combatUiObj.AddComponent<UIDocument>();
+            combatDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Project/UI/Layouts/CombatHUD.uxml");
+            combatUiObj.AddComponent<CombatUIController>();
+            EditorSceneManager.SaveScene(combatScene, $"{SceneRoot}/Combat_SunkenCanyons.unity");
+
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene($"{SceneRoot}/HangarHub.unity", true),
+                new EditorBuildSettingsScene($"{SceneRoot}/Combat_SunkenCanyons.unity", true),
+            };
+        }
+    }
+}
+#endif
