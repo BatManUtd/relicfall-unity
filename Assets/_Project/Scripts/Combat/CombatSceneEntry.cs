@@ -1,14 +1,15 @@
 using Relicfall.Cameras;
-using Relicfall.Core;
 using Relicfall.Data;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
+#endif
 
 namespace Relicfall.Combat
 {
     /// <summary>
     /// Auto-starts the Combat scene immediately when pressing Play in Unity Editor
-    /// or transitioning from HangarHub, binding keyboard/gamepad controls and Hero stats.
+    /// or transitioning from HangarHub, binding Input System (or Legacy Input) keyboard controls.
     /// </summary>
     public sealed class CombatSceneEntry : MonoBehaviour
     {
@@ -46,6 +47,8 @@ namespace Relicfall.Combat
         private void Update()
         {
             if (heroController == null) return;
+
+#if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -64,6 +67,16 @@ namespace Relicfall.Combat
             if (kb.eKey.wasPressedThisFrame || kb.digit2Key.wasPressedThisFrame) heroController.TriggerSkill(1);
             if (kb.rKey.wasPressedThisFrame || kb.digit3Key.wasPressedThisFrame) heroController.TriggerSkill(2);
             if (kb.fKey.wasPressedThisFrame || kb.digit4Key.wasPressedThisFrame) heroController.TriggerUltimate();
+#else
+            Vector2 move = new(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            heroController.SetMoveInput(move.sqrMagnitude > 1f ? move.normalized : move);
+            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.J)) heroController.TriggerPrimaryAttack();
+            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.K)) heroController.TriggerDodge();
+            if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.Alpha1)) heroController.TriggerSkill(0);
+            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Alpha2)) heroController.TriggerSkill(1);
+            if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Alpha3)) heroController.TriggerSkill(2);
+            if (Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.Alpha4)) heroController.TriggerUltimate();
+#endif
         }
     }
 }

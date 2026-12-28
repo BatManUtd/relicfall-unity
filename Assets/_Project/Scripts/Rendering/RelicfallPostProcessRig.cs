@@ -9,7 +9,7 @@ namespace Relicfall.Rendering
     /// - ACES Filmic Tone Mapping
     /// - HDR Emissive Bloom
     /// - Motion Blur (subtle cinematic action smear)
-    /// - Arcane Color Grading (Split Toning warm ochre highlights / cool teal shadows + Lift/Gamma/Gain + Vignette)
+    /// - Arcane Color Grading (Split Toning warm ochre highlights / cool teal shadows + Vignette)
     /// - Exponential Squared Distance Fog
     /// </summary>
     [RequireComponent(typeof(Volume))]
@@ -51,24 +51,20 @@ namespace Relicfall.Rendering
             }
             var profile = volume.sharedProfile;
 
-            // 1. ACES Filmic Tone Mapping
             if (!profile.TryGet(out Tonemapping tone)) tone = profile.Add<Tonemapping>(true);
             tone.mode.Override(TonemappingMode.ACES);
 
-            // 2. HDR Emissive Bloom
             if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
             bloom.threshold.Override(bloomThreshold);
             bloom.intensity.Override(bloomIntensity);
             bloom.scatter.Override(bloomScatter);
             bloom.highQualityFiltering.Override(true);
 
-            // 3. Cinematic Motion Blur
             if (!profile.TryGet(out MotionBlur mb)) mb = profile.Add<MotionBlur>(true);
             mb.quality.Override(MotionBlurQuality.Medium);
             mb.intensity.Override(motionBlurIntensity);
             mb.clamp.Override(0.04f);
 
-            // 4. Arcane Color Grading (Warm Golden Highlights + Cool Teal Shadows)
             if (!profile.TryGet(out ColorAdjustments ca)) ca = profile.Add<ColorAdjustments>(true);
             ca.postExposure.Override(0.18f);
             ca.contrast.Override(14f);
@@ -82,59 +78,6 @@ namespace Relicfall.Rendering
             if (!profile.TryGet(out Vignette vig)) vig = profile.Add<Vignette>(true);
             vig.intensity.Override(0.24f);
             vig.smoothness.Override(0.45f);
-        }
-    }
-
-    /// <summary>
-    /// High-Performance GPU Instancing Renderer for Mobile & Tablets.
-    /// Draws hundreds of sculpted Blender canyon boulders, monoliths, and crystal clusters
-    /// in a SINGLE GPU draw call via Graphics.RenderMeshInstanced.
-    /// </summary>
-    public sealed class InstancedPropRenderer : MonoBehaviour
-    {
-        [SerializeField] private Mesh propMesh;
-        [SerializeField] private Material instancedMaterial;
-        [SerializeField] private int instanceCount = 120;
-        [SerializeField] private float innerRadius = 18f;
-        [SerializeField] private float outerRadius = 46f;
-        [SerializeField] private int deterministicSeed = 42;
-
-        private Matrix4x4[] _matrices;
-        private RenderParams _renderParams;
-
-        private void Start()
-        {
-            if (propMesh == null || instancedMaterial == null) return;
-            instancedMaterial.enableInstancing = true;
-
-            var rng = new System.Random(deterministicSeed);
-            _matrices = new Matrix4x4[instanceCount];
-            for (int i = 0; i < instanceCount; i++)
-            {
-                float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                float dist = Mathf.Lerp(innerRadius, outerRadius, (float)rng.NextDouble());
-                float scale = Mathf.Lerp(0.65f, 2.25f, (float)rng.NextDouble());
-                Vector3 pos = new(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
-                Quaternion rot = Quaternion.Euler(
-                    (float)(rng.NextDouble() * 14 - 7),
-                    (float)(rng.NextDouble() * 360),
-                    (float)(rng.NextDouble() * 14 - 7)
-                );
-                _matrices[i] = Matrix4x4.TRS(pos, rot, Vector3.one * scale);
-            }
-
-            _renderParams = new RenderParams(instancedMaterial)
-            {
-                shadowCastingMode = ShadowCastingMode.On,
-                receiveShadows = true,
-                worldBounds = new Bounds(Vector3.zero, Vector3.one * (outerRadius * 2.5f))
-            };
-        }
-
-        private void Update()
-        {
-            if (propMesh == null || instancedMaterial == null || _matrices == null) return;
-            Graphics.RenderMeshInstanced(_renderParams, propMesh, 0, _matrices, _matrices.Length);
         }
     }
 }

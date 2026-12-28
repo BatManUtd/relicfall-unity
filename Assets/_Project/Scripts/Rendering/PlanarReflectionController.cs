@@ -1,15 +1,12 @@
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace Relicfall.Rendering
 {
     /// <summary>
-    /// Real-Time Planar Reflection Controller for Glass Salt Flats & Canyon Oasis Water.
-    /// Renders a mirrored oblique-clipped URP reflection camera into _PlanarReflectionTex
-    /// consumed by Relicfall/PlanarWaterCaustics.
+    /// Unity 6 URP 17 Compatible Real-Time Planar Reflection Controller.
+    /// Renders a mirrored oblique-clipped reflection camera in LateUpdate (zero obsolete RenderSingleCamera calls)
+    /// into _PlanarReflectionTex consumed by Relicfall/PlanarWaterCaustics.
     /// </summary>
-    [ExecuteAlways]
     public sealed class PlanarReflectionController : MonoBehaviour
     {
         private static readonly int PlanarReflectionTexId = Shader.PropertyToID("_PlanarReflectionTex");
@@ -20,24 +17,19 @@ namespace Relicfall.Rendering
 
         private Camera _reflectionCamera;
         private RenderTexture _reflectionRT;
-
-        private void OnEnable()
-        {
-            RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
-        }
+        private bool _isRendering;
 
         private void OnDisable()
         {
-            RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
             if (_reflectionRT != null)
             {
                 _reflectionRT.Release();
-                DestroyImmediate(_reflectionRT);
+                Destroy(_reflectionRT);
                 _reflectionRT = null;
             }
             if (_reflectionCamera != null)
             {
-                DestroyImmediate(_reflectionCamera.gameObject);
+                Destroy(_reflectionCamera.gameObject);
                 _reflectionCamera = null;
             }
         }
@@ -61,33 +53,42 @@ namespace Relicfall.Rendering
             }
         }
 
-        private void OnBeginCameraRendering(ScriptableRenderContext context, Camera mainCam)
+        private void LateUpdate()
         {
-            if (mainCam.cameraType != CameraType.Game && mainCam.cameraType != CameraType.SceneView) return;
-            if (mainCam == _reflectionCamera) return;
+            if (_isRendering) return;
+            Camera mainCam = Camera.main;
+            if (mainCam == null) return;
 
             EnsureResources();
+            _isRendering = true;
 
-            Vector3 planePos = transform.position;
-            Vector3 planeNormal = transform.up;
-            float d = -Vector3.Dot(planeNormal, planePos) - clipPlaneOffset;
-            Vector4 reflectionPlane = new(planeNormal.x, planeNormal.y, planeNormal.z, d);
+            try
+            {
+                Vector3 planePos = transform.position;
+                Vector3 planeNormal = transform.up;
+                float d = -Vector3.Dot(planeNormal, planePos) - clipPlaneOffset;
+                Vector4 reflectionPlane = new(planeNormal.x, planeNormal.y, planeNormal.z, d);
 
-            Matrix4x4 reflection = CalculateReflectionMatrix(reflectionPlane);
-            _reflectionCamera.CopyFrom(mainCam);
-            _reflectionCamera.cullingMask = reflectLayers;
-            _reflectionCamera.worldToCameraMatrix = mainCam.worldToCameraMatrix * reflection;
+                Matrix4x4 reflection = CalculateReflectionMatrix(reflectionPlane);
+                _reflectionCamera.CopyFrom(mainCam);
+                _reflectionCamera.cullingMask = reflectLayers;
+                _reflectionCamera.worldToCameraMatrix = mainCam.worldToCameraMatrix * reflection;
 
-            Vector4 clipPlaneCamSpace = CameraSpacePlane(_reflectionCamera, planePos, planeNormal, 1.0f);
-            _reflectionCamera.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlaneCamSpace);
-            _reflectionCamera.targetTexture = _reflectionRT;
+                Vector4 clipPlaneCamSpace = CameraSpacePlane(_reflectionCamera, planePos, planeNormal, 1.0f);
+                _reflectionCamera.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlaneCamSpace);
+                _reflectionCamera.targetTexture = _reflectionRT;
 
-            bool oldInvert = GL.invertCulling;
-            GL.invertCulling = true;
-            UniversalRenderPipeline.RenderSingleCamera(context, _reflectionCamera);
-            GL.invertCulling = oldInvert;
+                bool oldInvert = GL.invertCulling;
+                GL.invertCulling = true;
+                _reflectionCamera.Render();
+                GL.invertCulling = oldInvert;
 
-            Shader.SetGlobalTexture(PlanarReflectionTexId, _reflectionRT);
+                Shader.SetGlobalTexture(PlanarReflectionTexId, _reflectionRT);
+            }
+            finally
+            {
+                _isRendering = false;
+            }
         }
 
         private static Matrix4x4 CalculateReflectionMatrix(Vector4 p)
