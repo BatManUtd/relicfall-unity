@@ -323,26 +323,84 @@ namespace Relicfall.EditorTools
             rp.size = new Vector3(50, 20, 50);
         }
 
+        private static PanelSettings GetOrCreatePanelSettings()
+        {
+            const string path = "Assets/_Project/UI/RelicfallPanelSettings.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<PanelSettings>(path);
+            if (existing != null) return existing;
+
+            var ps = ScriptableObject.CreateInstance<PanelSettings>();
+            ps.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            ps.referenceResolution = new Vector2Int(1920, 1080);
+            ps.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            ps.match = 0.5f;
+            AssetDatabase.CreateAsset(ps, path);
+            EditorUtility.SetDirty(ps);
+            return ps;
+        }
+
         private static void CreateStarterScenes(HeroConfigSO[] heroes, LevelConfigSO firstLevel, MaterialBundle mats)
         {
-            // 1. HangarHub Scene
+            var panelSettings = GetOrCreatePanelSettings();
+            var augments = new[]
+            {
+                AssetDatabase.LoadAssetAtPath<AugmentConfigSO>($"{DataRoot}/Augments/Aug_IonizedOverblade.asset"),
+                AssetDatabase.LoadAssetAtPath<AugmentConfigSO>($"{DataRoot}/Augments/Aug_AetherSiphon.asset"),
+                AssetDatabase.LoadAssetAtPath<AugmentConfigSO>($"{DataRoot}/Augments/Aug_ChronoCapacitor.asset"),
+                AssetDatabase.LoadAssetAtPath<AugmentConfigSO>($"{DataRoot}/Augments/Aug_ColossusBreaker.asset"),
+            };
+
+            // 1. HangarHub Scene (fully wired with PanelSettings, Hero stage, CameraDirector & UI)
             var hangarScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             AttachBakedLightingAndPostProcess(mats.skyMat);
             new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
-            Camera.main.gameObject.AddComponent<HangarCameraDirector>();
+            var camDirector = Camera.main.gameObject.AddComponent<HangarCameraDirector>();
+
+            // Hangar Deck Floor + Hero Stage Anchor
+            var deck = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            deck.name = "HangarDeckFloor";
+            deck.transform.localScale = new Vector3(2.4f, 1f, 2.4f);
+            deck.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
+
+            var stageAnchor = new GameObject("HeroStageMount");
+            stageAnchor.transform.position = new Vector3(0.45f, 0f, 0.2f);
+            stageAnchor.transform.rotation = Quaternion.Euler(0f, 165f, 0f);
+
             var uiObj = new GameObject("HangarUI");
             var uiDoc = uiObj.AddComponent<UIDocument>();
+            uiDoc.panelSettings = panelSettings;
             uiDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Project/UI/Layouts/HangarHUD.uxml");
-            uiObj.AddComponent<HangarUIController>();
+            var hangarCtrl = uiObj.AddComponent<HangarUIController>();
+
+            var hangarSO = new SerializedObject(hangarCtrl);
+            var rosterProp = hangarSO.FindProperty("heroRoster");
+            rosterProp.arraySize = heroes.Length;
+            for (int i = 0; i < heroes.Length; i++) rosterProp.GetArrayElementAtIndex(i).objectReferenceValue = heroes[i];
+            hangarSO.FindProperty("defaultLevel").objectReferenceValue = firstLevel;
+            hangarSO.FindProperty("cameraDirector").objectReferenceValue = camDirector;
+            hangarSO.FindProperty("heroStageMount").objectReferenceValue = stageAnchor.transform;
+            hangarSO.ApplyModifiedPropertiesWithoutUndo();
+
             EditorSceneManager.SaveScene(hangarScene, $"{SceneRoot}/HangarHub.unity");
 
-            // 2. Combat_SunkenCanyons Scene (Blender Arena + Planar Water + GPU Instancing + Netcode/Spectator)
+            // 2. Combat_SunkenCanyons Scene (Blender Arena + Planar Water + GPU Instancing + Hero + Netcode/Spectator)
             var combatScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             AttachBakedLightingAndPostProcess(mats.skyMat);
-            Camera.main.gameObject.AddComponent<CombatCameraRig>();
+            new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
+            var combatCam = Camera.main.gameObject.AddComponent<CombatCameraRig>();
 
             var arenaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelRoot}/Env_SunkenCanyons_Arena.glb");
-            if (arenaPrefab != null) PrefabUtility.InstantiatePrefab(arenaPrefab);
+            if (arenaPrefab != null)
+            {
+                PrefabUtility.InstantiatePrefab(arenaPrefab);
+            }
+            else
+            {
+                var fallbackFloor = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                fallbackFloor.name = "SunkenCanyons_Floor";
+                fallbackFloor.transform.localScale = new Vector3(5.5f, 1f, 5.5f);
+                fallbackFloor.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
+            }
 
             // Real-time Planar Reflection + Voronoi Water Caustics plane
             var waterPlane = GameObject.CreatePrimitive(PrimitiveType.Plane);
@@ -352,22 +410,67 @@ namespace Relicfall.EditorTools
             waterPlane.GetComponent<Renderer>().sharedMaterial = mats.waterMat;
             waterPlane.AddComponent<PlanarReflectionController>();
 
-            // Single-Draw-Call GPU Instancing Renderer for surrounding canyon monoliths
+            // Playable Hero Root with CharacterController + Sculpted Blender .glb Visual Child
+            var heroObj = new GameObject("PlayerHero_Vance");
+            heroObj.transform.position = new Vector3(0f, 0.1f, -9f);
+            var cc = heroObj.AddComponent<CharacterController>();
+            cc.height = 2.0f;
+            cc.center = new Vector3(0f, 1.0f, 0f);
+            cc.radius = 0.45f;
+            var heroCombat = heroObj.AddComponent<HeroCombatController>();
+            if (heroes[0].sculptedHeroPrefab != null)
+            {
+                var visual = (GameObject)PrefabUtility.InstantiatePrefab(heroes[0].sculptedHeroPrefab, heroObj.transform);
+                visual.transform.localPosition = Vector3.zero;
+            }
+
+            // Single-Draw-Call GPU Instancing Renderer
             var instObj = new GameObject("GPUInstanced_CanyonMonoliths");
             instObj.AddComponent<InstancedPropRenderer>();
 
             // Authoritative WebSocket Client + Client Prediction + Interpolation + Spectator Mode
             var netObj = new GameObject("NetworkingRig");
-            netObj.AddComponent<RelicfallWebSocketClient>();
-            netObj.AddComponent<ClientPredictionController>();
-            netObj.AddComponent<SnapshotInterpolator>();
+            var wsClient = netObj.AddComponent<RelicfallWebSocketClient>();
+            var predCtrl = netObj.AddComponent<ClientPredictionController>();
+            var interpCtrl = netObj.AddComponent<SnapshotInterpolator>();
+            var predSO = new SerializedObject(predCtrl);
+            predSO.FindProperty("netClient").objectReferenceValue = wsClient;
+            predSO.FindProperty("localHeroTransform").objectReferenceValue = heroObj.transform;
+            predSO.ApplyModifiedPropertiesWithoutUndo();
+            var interpSO = new SerializedObject(interpCtrl);
+            interpSO.FindProperty("netClient").objectReferenceValue = wsClient;
+            interpSO.FindProperty("spectatorCamera").objectReferenceValue = Camera.main.transform;
+            interpSO.ApplyModifiedPropertiesWithoutUndo();
 
             var directorObj = new GameObject("RunDirector");
-            directorObj.AddComponent<RunDirector>();
+            var runDirector = directorObj.AddComponent<RunDirector>();
+            var dirSO = new SerializedObject(runDirector);
+            dirSO.FindProperty("activeLevel").objectReferenceValue = firstLevel;
+            dirSO.FindProperty("heroController").objectReferenceValue = heroCombat;
+            var augProp = dirSO.FindProperty("augmentPool");
+            augProp.arraySize = augments.Length;
+            for (int i = 0; i < augments.Length; i++) augProp.GetArrayElementAtIndex(i).objectReferenceValue = augments[i];
+            dirSO.ApplyModifiedPropertiesWithoutUndo();
+
+            var entry = directorObj.AddComponent<CombatSceneEntry>();
+            var entrySO = new SerializedObject(entry);
+            entrySO.FindProperty("defaultHero").objectReferenceValue = heroes[0];
+            entrySO.FindProperty("defaultLevel").objectReferenceValue = firstLevel;
+            entrySO.FindProperty("heroController").objectReferenceValue = heroCombat;
+            entrySO.FindProperty("runDirector").objectReferenceValue = runDirector;
+            entrySO.FindProperty("cameraRig").objectReferenceValue = combatCam;
+            entrySO.ApplyModifiedPropertiesWithoutUndo();
+
             var combatUiObj = new GameObject("CombatUI");
             var combatDoc = combatUiObj.AddComponent<UIDocument>();
+            combatDoc.panelSettings = panelSettings;
             combatDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Project/UI/Layouts/CombatHUD.uxml");
-            combatUiObj.AddComponent<CombatUIController>();
+            var combatUi = combatUiObj.AddComponent<CombatUIController>();
+            var cuiSO = new SerializedObject(combatUi);
+            cuiSO.FindProperty("heroController").objectReferenceValue = heroCombat;
+            cuiSO.FindProperty("runDirector").objectReferenceValue = runDirector;
+            cuiSO.ApplyModifiedPropertiesWithoutUndo();
+
             EditorSceneManager.SaveScene(combatScene, $"{SceneRoot}/Combat_SunkenCanyons.unity");
 
             EditorBuildSettings.scenes = new[]
@@ -375,6 +478,9 @@ namespace Relicfall.EditorTools
                 new EditorBuildSettingsScene($"{SceneRoot}/HangarHub.unity", true),
                 new EditorBuildSettingsScene($"{SceneRoot}/Combat_SunkenCanyons.unity", true),
             };
+
+            // Leave HangarHub open so the user can press Play immediately!
+            EditorSceneManager.OpenScene($"{SceneRoot}/HangarHub.unity", OpenSceneMode.Single);
         }
     }
 }

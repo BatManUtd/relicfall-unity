@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -17,7 +18,7 @@ namespace Relicfall.EditorTools
         public static void BuildAndroidAppBundle()
         {
             ConfigureCommonMobilePlayerSettings();
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             EditorUserBuildSettings.buildAppBundle = true;
 
@@ -39,7 +40,7 @@ namespace Relicfall.EditorTools
         public static void ExportIOSXcodeProject()
         {
             ConfigureCommonMobilePlayerSettings();
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.iOS, ScriptingImplementation.IL2CPP);
             PlayerSettings.iOS.targetOSVersionString = "16.0";
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
 
@@ -61,8 +62,8 @@ namespace Relicfall.EditorTools
         {
             PlayerSettings.companyName = "RelicfallStudios";
             PlayerSettings.productName = "RELICFALL";
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.relicfall.frontier");
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.relicfall.frontier");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.relicfall.frontier");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.relicfall.frontier");
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
