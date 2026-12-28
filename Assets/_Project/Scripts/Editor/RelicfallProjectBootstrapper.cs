@@ -4,40 +4,46 @@ using Relicfall.Cameras;
 using Relicfall.Combat;
 using Relicfall.Core;
 using Relicfall.Data;
+using Relicfall.Networking;
+using Relicfall.Rendering;
 using Relicfall.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
 namespace Relicfall.EditorTools
 {
     /// <summary>
-    /// One-click Studio Project Bootstrapper for Engineers:
-    /// Generates all 4 HeroConfigSOs (linked to Arcane portraits), 4 BiomeConfigSOs,
-    /// 8 LevelConfigSOs, 8 AugmentConfigSOs, URP Stylized Materials, and wired Hangar + Combat scenes.
+    /// One-click Studio Project Bootstrapper:
+    /// Wires Blender 4.0 sculpted .glb models, baked PBR textures (Albedo/Normal/Roughness/AO),
+    /// ArcaneStylizedLit + PlanarWaterCaustics + VolumetricFog materials, ACES/Bloom/MotionBlur/ColorGrading,
+    /// LightProbes/ReflectionProbes (Baked Lighting), GPU Instancing, and WebSocket Netcode/Spectator rigs.
     /// </summary>
     public static class RelicfallProjectBootstrapper
     {
         private const string DataRoot = "Assets/_Project/ScriptableObjects";
         private const string MatRoot = "Assets/_Project/Materials";
         private const string SceneRoot = "Assets/_Project/Scenes";
+        private const string ModelRoot = "Assets/_Project/Models";
+        private const string TexRoot = "Assets/_Project/Textures/Baked";
 
         [MenuItem("RELICFALL/1. Generate All ScriptableObjects, Materials & Scenes", false, 10)]
         public static void GenerateFullProject()
         {
             EnsureFolders();
-            ConfigurePortraitImportSettings();
-            CreateStylizedMaterials();
+            ConfigureArtImportSettings();
+            var mats = CreateStylizedMaterials();
             var heroes = CreateHeroConfigs();
             var biomes = CreateBiomeConfigs();
             var levels = CreateLevelConfigs(biomes);
             CreateAugmentConfigs();
-            CreateStarterScenes(heroes, levels[0]);
+            CreateStarterScenes(heroes, levels[0], mats);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[RELICFALL] Full Unity URP project bootstrapped! Drop sculpted .fbx/.glb prefabs into HeroConfigSO & LevelConfigSO slots.");
+            Debug.Log("[RELICFALL] Full Unity 6 URP + Blender 4.0 + Authoritative Netcode project bootstrapped!");
         }
 
         private static void EnsureFolders()
@@ -58,29 +64,89 @@ namespace Relicfall.EditorTools
             AssetDatabase.Refresh();
         }
 
-        private static void ConfigurePortraitImportSettings()
+        private static void ConfigureArtImportSettings()
         {
-            string[] portraits = Directory.GetFiles("Assets/_Project/Art/Portraits", "*.jpg");
-            foreach (var path in portraits)
+            if (Directory.Exists("Assets/_Project/Art/Portraits"))
             {
-                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (importer != null && importer.textureType != TextureImporterType.Sprite)
+                foreach (var path in Directory.GetFiles("Assets/_Project/Art/Portraits", "*.jpg"))
                 {
-                    importer.textureType = TextureImporterType.Sprite;
-                    importer.spriteImportMode = SpriteImportMode.Single;
-                    importer.mipmapEnabled = false;
-                    importer.SaveAndReimport();
+                    var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                    if (imp != null && imp.textureType != TextureImporterType.Sprite)
+                    {
+                        imp.textureType = TextureImporterType.Sprite;
+                        imp.spriteImportMode = SpriteImportMode.Single;
+                        imp.mipmapEnabled = false;
+                        imp.SaveAndReimport();
+                    }
+                }
+            }
+
+            if (Directory.Exists(TexRoot))
+            {
+                foreach (var path in Directory.GetFiles(TexRoot, "*_Normal.png"))
+                {
+                    var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                    if (imp != null && imp.textureType != TextureImporterType.NormalMap)
+                    {
+                        imp.textureType = TextureImporterType.NormalMap;
+                        imp.SaveAndReimport();
+                    }
                 }
             }
         }
 
-        private static void CreateStylizedMaterials()
+        private struct MaterialBundle
         {
-            CreateMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
-            CreateMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
+            public Material heroMat;
+            public Material bossMat;
+            public Material sandstoneMat;
+            public Material waterMat;
+            public Material volumetricFogMat;
+            public Material skyMat;
+        }
+
+        private static MaterialBundle CreateStylizedMaterials()
+        {
+            var heroMat = CreateMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
+            var bossMat = CreateMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
+            var sandMat = CreateMaterial("Mat_ArcaneSunkenSandstone", "Relicfall/ArcaneStylizedLit");
+            var waterMat = CreateMaterial("Mat_PlanarOasisWaterCaustics", "Relicfall/PlanarWaterCaustics");
+            var volFogMat = CreateMaterial("Mat_VolumetricFogScatter", "Relicfall/VolumetricFogScatter");
+            var skyMat = CreateMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
             CreateMaterial("Mat_EnergySlashCyanGold", "Relicfall/EnergySlashVFX");
             CreateMaterial("Mat_BossTelegraphRing", "Relicfall/TelegraphRing");
-            CreateMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
+
+            // Bind Blender-baked PBR maps (Albedo, Normal, Roughness, AO)
+            BindPbrTextures(sandMat, "Sandstone");
+            BindPbrTextures(bossMat, "RelicSteel");
+            sandMat.enableInstancing = true;
+            bossMat.enableInstancing = true;
+            heroMat.enableInstancing = true;
+
+            return new MaterialBundle
+            {
+                heroMat = heroMat,
+                bossMat = bossMat,
+                sandstoneMat = sandMat,
+                waterMat = waterMat,
+                volumetricFogMat = volFogMat,
+                skyMat = skyMat
+            };
+        }
+
+        private static void BindPbrTextures(Material mat, string prefix)
+        {
+            if (mat == null) return;
+            var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Albedo.png");
+            var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Normal.png");
+            var rough = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Roughness.png");
+            var ao = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_AO.png");
+
+            if (albedo != null) mat.SetTexture("_BaseMap", albedo);
+            if (normal != null) mat.SetTexture("_BumpMap", normal);
+            if (rough != null) mat.SetTexture("_RoughnessMap", rough);
+            if (ao != null) mat.SetTexture("_OcclusionMap", ao);
+            EditorUtility.SetDirty(mat);
         }
 
         private static Material CreateMaterial(string name, string shaderName)
@@ -100,18 +166,18 @@ namespace Relicfall.EditorTools
             return new[]
             {
                 SaveHero("Hero_Vance_Hunter", HeroClassId.Hunter, "VANCE", "Aether Blade-Drifter",
-                    "Assets/_Project/Art/Portraits/Portrait_Vance_Hunter.jpg", 0, 1150, 128, 48, 9.8f, 0.24f, false),
+                    "Assets/_Project/Art/Portraits/Portrait_Vance_Hunter.jpg", $"{ModelRoot}/Hero_Vance.glb", 0, 1150, 128, 48, 9.8f, 0.24f, false),
                 SaveHero("Hero_Kael_Vanguard", HeroClassId.Vanguard, "KAEL", "Bastion Core-Breaker",
-                    "Assets/_Project/Art/Portraits/Portrait_Kael_Vanguard.jpg", 0, 1580, 112, 82, 8.5f, 0.16f, false),
+                    "Assets/_Project/Art/Portraits/Portrait_Kael_Vanguard.jpg", $"{ModelRoot}/Hero_Kael.glb", 0, 1580, 112, 82, 8.5f, 0.16f, false),
                 SaveHero("Hero_Nyx_Recon", HeroClassId.Recon, "NYX", "Dune Rail-Phantom",
-                    "Assets/_Project/Art/Portraits/Portrait_Nyx_Recon.jpg", 600, 980, 145, 38, 10.9f, 0.36f, true),
+                    "Assets/_Project/Art/Portraits/Portrait_Nyx_Recon.jpg", $"{ModelRoot}/Hero_Nyx.glb", 600, 980, 145, 38, 10.9f, 0.36f, true),
                 SaveHero("Hero_Orin_Tech", HeroClassId.Tech, "ORIN", "Relic Arc-Artificer",
-                    "Assets/_Project/Art/Portraits/Portrait_Orin_Tech.jpg", 900, 1100, 136, 54, 9.3f, 0.22f, true),
+                    "Assets/_Project/Art/Portraits/Portrait_Orin_Tech.jpg", $"{ModelRoot}/Hero_Orin.glb", 900, 1100, 136, 54, 9.3f, 0.22f, true),
             };
         }
 
         private static HeroConfigSO SaveHero(string file, HeroClassId id, string name, string title, string portraitPath,
-            int unlockCost, int hp, int atk, int def, float spd, float crit, bool ranged)
+            string glbPath, int unlockCost, int hp, int atk, int def, float spd, float crit, bool ranged)
         {
             string path = $"{DataRoot}/Heroes/{file}.asset";
             var so = AssetDatabase.LoadAssetAtPath<HeroConfigSO>(path) ?? ScriptableObject.CreateInstance<HeroConfigSO>();
@@ -120,6 +186,7 @@ namespace Relicfall.EditorTools
             so.heroTitle = title;
             so.unlockTokenCost = unlockCost;
             so.portraitSprite = AssetDatabase.LoadAssetAtPath<Sprite>(portraitPath);
+            so.sculptedHeroPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(glbPath);
             so.baseMaxHp = hp;
             so.baseAttack = atk;
             so.baseDefense = def;
@@ -159,21 +226,22 @@ namespace Relicfall.EditorTools
 
         private static LevelConfigSO[] CreateLevelConfigs(BiomeConfigSO[] biomes)
         {
+            var bossPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelRoot}/Boss_ForgottenGuardian.glb");
             return new[]
             {
-                SaveLevel("Level_1_1_GantryBreach", "lvl_1_1", 1, "ZONE 1-A", "Gantry Breach", biomes[0], "THE FORGOTTEN GUARDIAN", BossArchetype.SpiderMech, 2600, 1),
-                SaveLevel("Level_1_2_MonolithBasin", "lvl_1_2", 2, "ZONE 1-B", "Monolith Basin", biomes[0], "IRON DREDGER MK-IV", BossArchetype.SpiderMech, 3800, 2),
-                SaveLevel("Level_2_1_MirrorHorizon", "lvl_2_1", 3, "ZONE 2-A", "Mirror Horizon", biomes[1], "HELIOS WARDEN", BossArchetype.RingSentinel, 4900, 2),
-                SaveLevel("Level_2_2_StarshipGraveyard", "lvl_2_2", 4, "ZONE 2-B", "Starship Graveyard", biomes[1], "AETHER SERAPH", BossArchetype.RingSentinel, 6400, 3),
-                SaveLevel("Level_3_1_CanopyTether", "lvl_3_1", 5, "ZONE 3-A", "Canopy Tether", biomes[2], "SYLVAN LEVIATHAN", BossArchetype.BioStalker, 8200, 3),
-                SaveLevel("Level_3_2_VeridianSanctum", "lvl_3_2", 6, "ZONE 3-B", "Veridian Sanctum", biomes[2], "VERIDIAN MATRIARCH", BossArchetype.BioStalker, 10400, 4),
-                SaveLevel("Level_4_1_ObsidianCauseway", "lvl_4_1", 7, "ZONE 4-A", "Obsidian Causeway", biomes[3], "VULCAN JUGGERNAUT", BossArchetype.CoreTitan, 13200, 4),
-                SaveLevel("Level_4_2_TheCoreThrone", "lvl_4_2", 8, "ZONE 4-B", "The Core Throne", biomes[3], "IGNIS SOVEREIGN", BossArchetype.CoreTitan, 17500, 5),
+                SaveLevel("Level_1_1_GantryBreach", "lvl_1_1", 1, "ZONE 1-A", "Gantry Breach", biomes[0], "THE FORGOTTEN GUARDIAN", BossArchetype.SpiderMech, bossPrefab, 2600, 1),
+                SaveLevel("Level_1_2_MonolithBasin", "lvl_1_2", 2, "ZONE 1-B", "Monolith Basin", biomes[0], "IRON DREDGER MK-IV", BossArchetype.SpiderMech, bossPrefab, 3800, 2),
+                SaveLevel("Level_2_1_MirrorHorizon", "lvl_2_1", 3, "ZONE 2-A", "Mirror Horizon", biomes[1], "HELIOS WARDEN", BossArchetype.RingSentinel, bossPrefab, 4900, 2),
+                SaveLevel("Level_2_2_StarshipGraveyard", "lvl_2_2", 4, "ZONE 2-B", "Starship Graveyard", biomes[1], "AETHER SERAPH", BossArchetype.RingSentinel, bossPrefab, 6400, 3),
+                SaveLevel("Level_3_1_CanopyTether", "lvl_3_1", 5, "ZONE 3-A", "Canopy Tether", biomes[2], "SYLVAN LEVIATHAN", BossArchetype.BioStalker, bossPrefab, 8200, 3),
+                SaveLevel("Level_3_2_VeridianSanctum", "lvl_3_2", 6, "ZONE 3-B", "Veridian Sanctum", biomes[2], "VERIDIAN MATRIARCH", BossArchetype.BioStalker, bossPrefab, 10400, 4),
+                SaveLevel("Level_4_1_ObsidianCauseway", "lvl_4_1", 7, "ZONE 4-A", "Obsidian Causeway", biomes[3], "VULCAN JUGGERNAUT", BossArchetype.CoreTitan, bossPrefab, 13200, 4),
+                SaveLevel("Level_4_2_TheCoreThrone", "lvl_4_2", 8, "ZONE 4-B", "The Core Throne", biomes[3], "IGNIS SOVEREIGN", BossArchetype.CoreTitan, bossPrefab, 17500, 5),
             };
         }
 
         private static LevelConfigSO SaveLevel(string file, string id, int order, string code, string name, BiomeConfigSO biome,
-            string bossName, BossArchetype bossType, int bossHp, int diff)
+            string bossName, BossArchetype bossType, GameObject bossPrefab, int bossHp, int diff)
         {
             string path = $"{DataRoot}/Levels/{file}.asset";
             var so = AssetDatabase.LoadAssetAtPath<LevelConfigSO>(path) ?? ScriptableObject.CreateInstance<LevelConfigSO>();
@@ -189,6 +257,7 @@ namespace Relicfall.EditorTools
                 bossId = $"boss_{order}",
                 displayName = bossName,
                 archetype = bossType,
+                sculptedBossPrefab = bossPrefab,
                 maxHp = bossHp,
                 attackDamage = 85 + order * 28,
                 moveSpeed = 4.5f + order * 0.25f,
@@ -226,21 +295,73 @@ namespace Relicfall.EditorTools
             EditorUtility.SetDirty(so);
         }
 
-        private static void CreateStarterScenes(HeroConfigSO[] heroes, LevelConfigSO firstLevel)
+        private static void AttachBakedLightingAndPostProcess(Material skyMat)
+        {
+            if (skyMat != null) RenderSettings.skybox = skyMat;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+
+            // Global ACES Filmic Tone Mapping + Emissive Bloom + Motion Blur + Arcane Color Grading
+            var volObj = new GameObject("GlobalPostProcessVolume");
+            volObj.AddComponent<Volume>();
+            volObj.AddComponent<RelicfallPostProcessRig>();
+
+            // Baked GI Light Probe Grid + Reflection Probe
+            var probeObj = new GameObject("Baked_LightProbeGroup");
+            var lpg = probeObj.AddComponent<LightProbeGroup>();
+            lpg.probePositions = new[]
+            {
+                new Vector3(-10, 1.5f, -10), new Vector3(10, 1.5f, -10),
+                new Vector3(-10, 1.5f, 10),  new Vector3(10, 1.5f, 10),
+                new Vector3(0, 4.5f, 0)
+            };
+
+            var reflObj = new GameObject("Baked_ReflectionProbe");
+            reflObj.transform.position = new Vector3(0, 3.5f, 0);
+            var rp = reflObj.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Baked;
+            rp.size = new Vector3(50, 20, 50);
+        }
+
+        private static void CreateStarterScenes(HeroConfigSO[] heroes, LevelConfigSO firstLevel, MaterialBundle mats)
         {
             // 1. HangarHub Scene
             var hangarScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            AttachBakedLightingAndPostProcess(mats.skyMat);
             new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
-            var camDirector = Camera.main.gameObject.AddComponent<HangarCameraDirector>();
+            Camera.main.gameObject.AddComponent<HangarCameraDirector>();
             var uiObj = new GameObject("HangarUI");
             var uiDoc = uiObj.AddComponent<UIDocument>();
             uiDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Project/UI/Layouts/HangarHUD.uxml");
             uiObj.AddComponent<HangarUIController>();
             EditorSceneManager.SaveScene(hangarScene, $"{SceneRoot}/HangarHub.unity");
 
-            // 2. Combat_SunkenCanyons Scene
+            // 2. Combat_SunkenCanyons Scene (Blender Arena + Planar Water + GPU Instancing + Netcode/Spectator)
             var combatScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            AttachBakedLightingAndPostProcess(mats.skyMat);
             Camera.main.gameObject.AddComponent<CombatCameraRig>();
+
+            var arenaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelRoot}/Env_SunkenCanyons_Arena.glb");
+            if (arenaPrefab != null) PrefabUtility.InstantiatePrefab(arenaPrefab);
+
+            // Real-time Planar Reflection + Voronoi Water Caustics plane
+            var waterPlane = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            waterPlane.name = "Oasis_PlanarReflectionWater";
+            waterPlane.transform.position = new Vector3(0f, -0.05f, 0f);
+            waterPlane.transform.localScale = new Vector3(1.5f, 1f, 1.5f);
+            waterPlane.GetComponent<Renderer>().sharedMaterial = mats.waterMat;
+            waterPlane.AddComponent<PlanarReflectionController>();
+
+            // Single-Draw-Call GPU Instancing Renderer for surrounding canyon monoliths
+            var instObj = new GameObject("GPUInstanced_CanyonMonoliths");
+            instObj.AddComponent<InstancedPropRenderer>();
+
+            // Authoritative WebSocket Client + Client Prediction + Interpolation + Spectator Mode
+            var netObj = new GameObject("NetworkingRig");
+            netObj.AddComponent<RelicfallWebSocketClient>();
+            netObj.AddComponent<ClientPredictionController>();
+            netObj.AddComponent<SnapshotInterpolator>();
+
             var directorObj = new GameObject("RunDirector");
             directorObj.AddComponent<RunDirector>();
             var combatUiObj = new GameObject("CombatUI");

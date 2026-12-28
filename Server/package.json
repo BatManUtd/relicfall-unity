@@ -1,0 +1,21 @@
+{
+  "name": "relicfall-authoritative-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "RELICFALL 60Hz Authoritative WebSocket Game Server with Clock Sync, Client Prediction Reconciliation, Lag Compensation & Spectator Mode",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test": "tsx src/test_netcode.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
