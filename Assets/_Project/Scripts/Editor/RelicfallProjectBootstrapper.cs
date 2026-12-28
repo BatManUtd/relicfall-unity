@@ -32,6 +32,13 @@ namespace Relicfall.EditorTools
         [MenuItem("RELICFALL/1. Generate All ScriptableObjects, Materials & Scenes", false, 10)]
         public static void GenerateFullProject()
         {
+            // Wipe stale ScriptableObjects from older runs so split .cs GUIDs bind cleanly
+            if (AssetDatabase.IsValidFolder(DataRoot))
+            {
+                AssetDatabase.DeleteAsset(DataRoot);
+                AssetDatabase.Refresh();
+            }
+
             EnsureFolders();
             ConfigureArtImportSettings();
             var mats = CreateStylizedMaterials();
@@ -326,15 +333,21 @@ namespace Relicfall.EditorTools
         private static PanelSettings GetOrCreatePanelSettings()
         {
             const string path = "Assets/_Project/UI/RelicfallPanelSettings.asset";
-            var existing = AssetDatabase.LoadAssetAtPath<PanelSettings>(path);
-            if (existing != null) return existing;
+            const string themePath = "Assets/_Project/UI/RelicfallDefaultTheme.tss";
+            var theme = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath);
 
-            var ps = ScriptableObject.CreateInstance<PanelSettings>();
+            var ps = AssetDatabase.LoadAssetAtPath<PanelSettings>(path);
+            if (ps == null)
+            {
+                ps = ScriptableObject.CreateInstance<PanelSettings>();
+                AssetDatabase.CreateAsset(ps, path);
+            }
+
             ps.scaleMode = PanelScaleMode.ScaleWithScreenSize;
             ps.referenceResolution = new Vector2Int(1920, 1080);
             ps.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             ps.match = 0.5f;
-            AssetDatabase.CreateAsset(ps, path);
+            if (theme != null) ps.themeStyleSheet = theme;
             EditorUtility.SetDirty(ps);
             return ps;
         }
@@ -392,7 +405,7 @@ namespace Relicfall.EditorTools
             var arenaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelRoot}/Env_SunkenCanyons_Arena.glb");
             if (arenaPrefab != null)
             {
-                PrefabUtility.InstantiatePrefab(arenaPrefab);
+                Object.Instantiate(arenaPrefab);
             }
             else
             {
@@ -418,9 +431,9 @@ namespace Relicfall.EditorTools
             cc.center = new Vector3(0f, 1.0f, 0f);
             cc.radius = 0.45f;
             var heroCombat = heroObj.AddComponent<HeroCombatController>();
-            if (heroes[0].sculptedHeroPrefab != null)
+            if (heroes[0] != null && heroes[0].sculptedHeroPrefab != null)
             {
-                var visual = (GameObject)PrefabUtility.InstantiatePrefab(heroes[0].sculptedHeroPrefab, heroObj.transform);
+                var visual = Object.Instantiate(heroes[0].sculptedHeroPrefab, heroObj.transform);
                 visual.transform.localPosition = Vector3.zero;
             }
 
