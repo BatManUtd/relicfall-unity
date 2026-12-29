@@ -20,6 +20,8 @@ namespace Relicfall.UI
         [SerializeField] private LevelConfigSO defaultLevel;
         [SerializeField] private HangarCameraDirector cameraDirector;
         [SerializeField] private Transform heroStageMount;
+        [SerializeField] private Material heroBodyMaterial;
+        [SerializeField] private Material heroGlowMaterial;
 
         private UIDocument _doc;
         private GameObject _spawnedHeroPreview;
@@ -320,6 +322,12 @@ namespace Relicfall.UI
             if (hero.sculptedHeroPrefab != null)
             {
                 _spawnedHeroPreview = Instantiate(hero.sculptedHeroPrefab, heroStageMount.position, heroStageMount.rotation, heroStageMount);
+                Rendering.RelicfallMaterialStylizer.ApplyHeroMultiPartMaterials(
+                    _spawnedHeroPreview,
+                    heroBodyMaterial,
+                    heroGlowMaterial,
+                    hero.primaryEnergyColor,
+                    hero.heroName);
             }
         }
 

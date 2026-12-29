@@ -78,6 +78,11 @@ namespace Relicfall.Combat
             if (transform.childCount > 0) _visualChild = transform.GetChild(0);
         }
 
+        public void SetVisualChild(Transform visual)
+        {
+            _visualChild = visual;
+        }
+
         public void InitializeHero(HeroConfigSO config, int bonusHp, int bonusAtk, int bonusDef, float bonusCrit)
         {
             heroConfig = config;
@@ -186,7 +191,8 @@ namespace Relicfall.Combat
                 }
             }
 
-            SpawnShockwaveVfx(transform.position, perfect ? new Color(0.21f, 0.92f, 1f) : heroConfig.primaryEnergyColor, perfect ? 5.2f : 2.4f);
+            Color dodgeColor = heroConfig != null ? heroConfig.primaryEnergyColor : new Color(0.21f, 0.89f, 0.97f);
+            SpawnShockwaveVfx(transform.position, perfect ? new Color(0.21f, 0.92f, 1f) : dodgeColor, perfect ? 5.2f : 2.4f);
             if (perfect)
             {
                 UltimateCharge = Mathf.Min(100f, UltimateCharge + 20f);
@@ -425,50 +431,68 @@ namespace Relicfall.Combat
             }
         }
 
+        private static Material CreateGuaranteedVfxMaterial(Color hdrColor)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            var mat = new Material(sh);
+            mat.SetFloat("_Surface", 1f); // Transparent
+            mat.SetFloat("_Blend", 0f);   // Alpha
+            mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_ZWrite", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            mat.SetColor("_BaseColor", hdrColor);
+            return mat;
+        }
+
         private void SpawnSlashVfx(Vector3 pos, Quaternion rot, Color color, float scale)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             Destroy(go.GetComponent<Collider>());
-            go.transform.SetPositionAndRotation(pos, rot * Quaternion.Euler(78f, 0f, 0f));
-            go.transform.localScale = new Vector3(scale, scale * 0.65f, 1f);
+            go.transform.SetPositionAndRotation(pos, rot * Quaternion.Euler(14f, 0f, 0f));
+            go.transform.localScale = new Vector3(scale, 0.04f, scale * 0.55f);
             var r = go.GetComponent<Renderer>();
-            var sh = Shader.Find("Relicfall/EnergySlashVFX") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            var mat = new Material(sh);
-            if (mat.HasProperty("_EdgeColor")) mat.SetColor("_EdgeColor", color * 1.8f);
-            if (mat.HasProperty("_CoreColor")) mat.SetColor("_CoreColor", new Color(1.4f, 0.92f, 0.52f, 1f));
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            r.sharedMaterial = mat;
-            StartCoroutine(AnimateTransientVfx(go, 0.24f, scale * 1.4f, true));
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Color hdr = new Color(color.r * 2.1f, color.g * 2.1f, color.b * 2.1f, 0.78f);
+            r.sharedMaterial = CreateGuaranteedVfxMaterial(hdr);
+            StartCoroutine(AnimateTransientVfx(go, 0.24f, new Vector3(scale * 1.45f, 0.02f, scale * 0.85f), true, hdr));
         }
 
         private void SpawnShockwaveVfx(Vector3 pos, Color color, float maxRadius)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             Destroy(go.GetComponent<Collider>());
-            go.transform.SetPositionAndRotation(new Vector3(pos.x, 0.14f, pos.z), Quaternion.Euler(90f, 0f, 0f));
-            go.transform.localScale = Vector3.one * 0.6f;
+            go.transform.SetPositionAndRotation(new Vector3(pos.x, 0.12f, pos.z), Quaternion.identity);
+            go.transform.localScale = new Vector3(0.6f, 0.03f, 0.6f);
             var r = go.GetComponent<Renderer>();
-            var sh = Shader.Find("Relicfall/TelegraphRing") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            var mat = new Material(sh);
-            if (mat.HasProperty("_RingColor")) mat.SetColor("_RingColor", color * 1.6f);
-            if (mat.HasProperty("_FillProgress")) mat.SetFloat("_FillProgress", 0.35f);
-            r.sharedMaterial = mat;
-            StartCoroutine(AnimateTransientVfx(go, 0.38f, maxRadius * 2f, false));
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Color hdr = new Color(color.r * 1.8f, color.g * 1.8f, color.b * 1.8f, 0.62f);
+            r.sharedMaterial = CreateGuaranteedVfxMaterial(hdr);
+            StartCoroutine(AnimateTransientVfx(go, 0.36f, new Vector3(maxRadius * 1.7f, 0.02f, maxRadius * 1.7f), false, hdr));
         }
 
-        private IEnumerator AnimateTransientVfx(GameObject go, float duration, float endScale, bool spin)
+        private IEnumerator AnimateTransientVfx(GameObject go, float duration, Vector3 targetScale, bool spin, Color startColor)
         {
             float t = 0f;
             Vector3 startScale = go.transform.localScale;
-            Vector3 targetScale = new(endScale, endScale, 1f);
+            var r = go.GetComponent<Renderer>();
+            var mat = r != null ? r.sharedMaterial : null;
             while (t < duration && go != null)
             {
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / duration);
                 go.transform.localScale = Vector3.Lerp(startScale, targetScale, 1f - Mathf.Pow(1f - k, 3f));
-                if (spin) go.transform.Rotate(0f, 0f, 420f * Time.deltaTime, Space.Self);
+                if (spin) go.transform.Rotate(0f, 520f * Time.deltaTime, 0f, Space.Self);
+                if (mat != null)
+                {
+                    Color c = startColor;
+                    c.a = startColor.a * (1f - k);
+                    mat.SetColor("_BaseColor", c);
+                }
                 yield return null;
             }
+            if (mat != null) Destroy(mat);
             if (go != null) Destroy(go);
         }
 

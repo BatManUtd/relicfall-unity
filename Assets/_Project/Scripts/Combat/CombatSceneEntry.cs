@@ -14,16 +14,21 @@ namespace Relicfall.Combat
     public sealed class CombatSceneEntry : MonoBehaviour
     {
         [SerializeField] private HeroConfigSO defaultHero;
+        [SerializeField] private HeroConfigSO[] heroRoster;
         [SerializeField] private LevelConfigSO defaultLevel;
         [SerializeField] private HeroCombatController heroController;
         [SerializeField] private RunDirector runDirector;
         [SerializeField] private CombatCameraRig cameraRig;
+        [SerializeField] private Material heroBodyMaterial;
+        [SerializeField] private Material heroGlowMaterial;
 
         private void Start()
         {
-            if (heroController != null && defaultHero != null)
+            HeroConfigSO chosenHero = ResolveSelectedHero();
+            if (heroController != null && chosenHero != null)
             {
-                heroController.InitializeHero(defaultHero, 200, 36, 20, 0.05f);
+                SwapHeroVisualIfNeeded(chosenHero);
+                heroController.InitializeHero(chosenHero, 200, 36, 20, 0.05f);
                 if (cameraRig != null)
                 {
                     cameraRig.SetTargets(heroController.transform);
@@ -42,6 +47,34 @@ namespace Relicfall.Combat
                 };
                 runDirector.BeginExpedition(defaultLevel);
             }
+        }
+
+        private HeroConfigSO ResolveSelectedHero()
+        {
+            var save = Core.GameBootstrap.Instance?.SaveService?.Data;
+            if (save != null && heroRoster != null)
+            {
+                foreach (var h in heroRoster)
+                {
+                    if (h != null && h.classId == save.selectedHero) return h;
+                }
+            }
+            return defaultHero;
+        }
+
+        private void SwapHeroVisualIfNeeded(HeroConfigSO hero)
+        {
+            if (hero == null || hero.sculptedHeroPrefab == null || heroController == null) return;
+            for (int i = heroController.transform.childCount - 1; i >= 0; i--)
+            {
+                Destroy(heroController.transform.GetChild(i).gameObject);
+            }
+            var visual = Instantiate(hero.sculptedHeroPrefab, heroController.transform);
+            visual.transform.localPosition = Vector3.zero;
+            visual.transform.localRotation = Quaternion.identity;
+            Rendering.RelicfallMaterialStylizer.ApplyHeroMultiPartMaterials(
+                visual, heroBodyMaterial, heroGlowMaterial, hero.primaryEnergyColor, hero.heroName);
+            heroController.SetVisualChild(visual.transform);
         }
 
         private void Update()

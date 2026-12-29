@@ -401,24 +401,40 @@ def create_sculpted_hero(spec, offset_x=0.0):
         ring.rotation_euler = (math.radians(48), math.radians(24), 0)
         link_part(ring, mat_accent, subdiv=2)
 
-    # Stand hero cleanly upright in Blender Z-up (maps local Y-up -> world Z-up, local Z-fwd -> world -Y facing camera)
+    # Bake upright Z-up transform directly into every child mesh (zero unapplied parent rotation!)
     parent.rotation_euler = (math.radians(90), 0, 0)
     bpy.context.view_layer.update()
-
-    # Export individual .glb
+    mesh_objs = [o for o in col.objects if o.type == "MESH"]
     bpy.ops.object.select_all(action="DESELECT")
-    for obj in col.objects:
-        obj.select_set(True)
+    for o in mesh_objs:
+        o.select_set(True)
+    if mesh_objs:
+        bpy.context.view_layer.objects.active = mesh_objs[0]
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        # Shift so boots sit cleanly at Z=0 (which glTF exports as Y=0 in Unity!)
+        min_z = min((o.matrix_world @ v.co).z for o in mesh_objs for v in o.data.vertices)
+        for o in mesh_objs:
+            o.location.z -= min_z
+            o.location.x -= offset_x
+        bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
+    bpy.data.objects.remove(parent, do_unlink=True)
+
+    # Export clean upright Y-up .glb (feet at Y=0, head at Y~2.2m)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in mesh_objs:
+        o.select_set(True)
     glb_path = os.path.join(OUT_MODELS, f"{spec['name']}.glb")
     bpy.ops.export_scene.gltf(
         filepath=glb_path,
         export_format="GLB",
+        export_yup=True,
         use_selection=True,
         export_apply=True,
         export_normals=True,
         export_tangents=True,
     )
-    print(f"[Blender] Exported {glb_path}")
+    print(f"[Blender] Exported upright {glb_path}")
     return col
 
 
@@ -528,22 +544,36 @@ def create_colossus_spider_boss():
         tibia.rotation_euler = (0, -rad, math.radians(-14))
         link(tibia, mat_chassis, subdiv=2, bevel=0.03)
 
-    # Stand Boss upright in Blender Z-up
+    # Bake upright Z-up transform directly into Boss meshes (feet grounded at Z=0 -> Unity Y=0!)
     root.rotation_euler = (math.radians(90), 0, 0)
     bpy.context.view_layer.update()
+    boss_meshes = [o for o in col.objects if o.type == "MESH"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in boss_meshes:
+        o.select_set(True)
+    if boss_meshes:
+        bpy.context.view_layer.objects.active = boss_meshes[0]
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        min_z = min((o.matrix_world @ v.co).z for o in boss_meshes for v in o.data.vertices)
+        for o in boss_meshes:
+            o.location.z -= min_z
+        bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
+    bpy.data.objects.remove(root, do_unlink=True)
 
-    # Save .blend and export .glb
+    # Save .blend and export upright Y-up .glb
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_BLEND, "Boss_ForgottenGuardian.blend"))
     glb_path = os.path.join(OUT_MODELS, "Boss_ForgottenGuardian.glb")
     bpy.ops.export_scene.gltf(
         filepath=glb_path,
         export_format="GLB",
+        export_yup=True,
         export_apply=True,
         export_normals=True,
         export_tangents=True,
     )
-    print(f"[Blender] Exported {glb_path}")
-    return root
+    print(f"[Blender] Exported upright {glb_path}")
+    return None
 
 
 def setup_cycles_render(scene, cam_loc, cam_target, samples=24):
@@ -555,25 +585,9 @@ def setup_cycles_render(scene, cam_loc, cam_target, samples=24):
     scene.render.resolution_x = 1024
     scene.render.resolution_y = 576
     scene.render.resolution_percentage = 100
-
-    # Filmic / AgX Tone Mapping + High Contrast Color Grading
     scene.view_settings.view_transform = "AgX" if "AgX" in [i.identifier for i in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
     scene.view_settings.exposure = 0.3
 
-    # Compositor Emissive Bloom Glare
-    scene.use_nodes = True
-    ct = scene.node_tree
-    rl = ct.nodes["Render Layers"]
-    comp = ct.nodes["Composite"]
-    glare = ct.nodes.new("CompositorNodeGlare")
-    glare.glare_type = "FOG_GLOW"
-    glare.quality = "HIGH"
-    glare.threshold = 1.2
-    glare.size = 7
-    ct.links.new(rl.outputs["Image"], glare.inputs["Image"])
-    ct.links.new(glare.outputs["Image"], comp.inputs["Image"])
-
-    # Atmospheric Sky World
     world = bpy.data.worlds.new("RelicfallWorld")
     scene.world = world
     world.use_nodes = True
@@ -581,38 +595,6 @@ def setup_cycles_render(scene, cam_loc, cam_target, samples=24):
     bg.inputs["Color"].default_value = (0.16, 0.20, 0.28, 1.0)
     bg.inputs["Strength"].default_value = 0.85
 
-    # Soft Directional Golden Sunlight + Cool Cyan Rim Light (Z-up)
-    bpy.ops.object.light_add(type="SUN", location=(8, -10, 12))
-    sun = bpy.context.active_object
-    sun.data.energy = 4.8
-    sun.data.angle = math.radians(3.5)
-    sun.data.color = (1.0, 0.84, 0.62)
-    sun.rotation_euler = (math.radians(52), math.radians(14), math.radians(32))
-
-    bpy.ops.object.light_add(type="AREA", location=(-6, 7, 5))
-    rim = bpy.context.active_object
-    rim.data.energy = 850.0
-    rim.data.size = 6.0
-    rim.data.color = (0.28, 0.90, 1.0)
-    rim.rotation_euler = (math.radians(115), 0, math.radians(-145))
-
-    # Reflective Wet Canyon Studio Floor at Z = 0
-    bpy.ops.mesh.primitive_plane_add(size=42, location=(0, 0, 0))
-    floor = bpy.context.active_object
-    fmat = make_arcane_pbr_material(
-        "StudioFloor",
-        (0.32, 0.20, 0.16, 1.0),
-        (0.14, 0.10, 0.11, 1.0),
-        metallic=0.18,
-        rough_min=0.14,
-        rough_max=0.42,
-        bump_strength=0.10,
-        rim_strength=0.0,
-        noise_scale=3.5,
-    )
-    assign_mat(floor, fmat)
-
-    # Camera (Blender Z-up)
     bpy.ops.object.camera_add(location=cam_loc)
     cam = bpy.context.active_object
     direction = Vector(cam_target) - Vector(cam_loc)
@@ -622,7 +604,9 @@ def setup_cycles_render(scene, cam_loc, cam_target, samples=24):
 
 
 def main():
-    # 1. Generate all 4 Sculpted Heroes & Render Standing Lineup Showcase
+    import sys
+    export_only = "--export-only" in sys.argv
+
     clear_scene()
     hero_specs = [
         {
@@ -671,21 +655,16 @@ def main():
         },
     ]
 
-    offsets = [-3.0, -1.0, 1.0, 3.0]
-    for spec, ox in zip(hero_specs, offsets):
-        create_sculpted_hero(spec, offset_x=ox)
+    for spec in hero_specs:
+        clear_scene()
+        create_sculpted_hero(spec, offset_x=0.0)
 
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_BLEND, "Heroes_Master.blend"))
-    setup_cycles_render(bpy.context.scene, cam_loc=(0.0, -7.8, 1.95), cam_target=(0.0, 0.0, 1.15), samples=24)
-    bpy.context.scene.render.filepath = os.path.join(OUT_RENDERS, "render_heroes_lineup.png")
-    bpy.ops.render.render(write_still=True)
-
-    # 2. Generate Sculpted Colossus Boss & Render Standing Showcase
     create_colossus_spider_boss()
-    setup_cycles_render(bpy.context.scene, cam_loc=(5.6, -9.2, 3.6), cam_target=(0.0, 0.0, 2.2), samples=24)
-    bpy.context.scene.render.filepath = os.path.join(OUT_RENDERS, "render_boss_colossus.png")
-    bpy.ops.render.render(write_still=True)
-    print("[Blender] Hero & Boss Pipeline Completed Successfully!")
+    if not export_only:
+        setup_cycles_render(bpy.context.scene, cam_loc=(5.6, -9.2, 3.6), cam_target=(0.0, 0.0, 2.2), samples=24)
+        bpy.context.scene.render.filepath = os.path.join(OUT_RENDERS, "render_boss_colossus.png")
+        bpy.ops.render.render(write_still=True)
+    print("[Blender] Upright Hero & Boss .glb Export Completed Successfully!")
 
 
 if __name__ == "__main__":

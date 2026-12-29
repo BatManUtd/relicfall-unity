@@ -11,15 +11,16 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 
 namespace Relicfall.EditorTools
 {
     /// <summary>
     /// One-click Studio Project Bootstrapper:
-    /// Generates playable Enemy/Boss/Telegraph prefabs with Colliders, Blender .glb heroes,
-    /// baked PBR materials, full 4-Hero skill kits, 8 playable LevelConfigSOs, UI Toolkit Theme,
-    /// and fully wired HangarHub & Combat_SunkenCanyons scenes.
+    /// Generates playable Enemy/Boss/Telegraph prefabs with Colliders, upright Blender .glb heroes,
+    /// guaranteed URP 17 Lit PBR materials (FastNoiseLite Albedo/Normal/MetallicSmoothness/AO + Voronoi Caustics),
+    /// multi-part Arcane hero & boss shading, cinematic 3D Hangar Camp, and fully wired HangarHub & Combat_SunkenCanyons scenes.
     /// </summary>
     public static class RelicfallProjectBootstrapper
     {
@@ -57,7 +58,7 @@ namespace Relicfall.EditorTools
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[RELICFALL] Project bootstrapped cleanly — press Play to enter Hangar Hub or Combat!");
+            Debug.Log("[RELICFALL] Project bootstrapped cleanly with URP 17 Lit PBR, animated Voronoi caustics, and upright Blender heroes — press Play!");
         }
 
         private static void EnsureFolders()
@@ -114,10 +115,12 @@ namespace Relicfall.EditorTools
         {
             public Material heroMat;
             public Material bossMat;
+            public Material bossBronzeMat;
             public Material sandstoneMat;
             public Material waterMat;
             public Material crystalMat;
             public Material energyMat;
+            public Material amberGlowMat;
             public Material telegraphMat;
             public Material skyMat;
         }
@@ -132,84 +135,169 @@ namespace Relicfall.EditorTools
 
         private static MaterialBundle CreateStylizedMaterials()
         {
-            var heroMat = CreateOrResetMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
-            var bossMat = CreateOrResetMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
-            var sandMat = CreateOrResetMaterial("Mat_ArcaneSunkenSandstone", "Relicfall/ArcaneStylizedLit");
-            var crystalMat = CreateOrResetMaterial("Mat_AetherCrystal", "Relicfall/ArcaneStylizedLit");
-            var energyMat = CreateOrResetMaterial("Mat_RelicEnergyGlow", "Relicfall/ArcaneStylizedLit");
-            var waterMat = CreateOrResetMaterial("Mat_PlanarOasisWaterCaustics", "Relicfall/PlanarWaterCaustics");
-            var telegraphMat = CreateOrResetMaterial("Mat_BossTelegraphRing", "Relicfall/TelegraphRing");
-            var skyMat = CreateOrResetMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
-            CreateOrResetMaterial("Mat_VolumetricFogScatter", "Relicfall/VolumetricFogScatter");
-            CreateOrResetMaterial("Mat_EnergySlashCyanGold", "Relicfall/EnergySlashVFX");
+            const string UrpLit = "Universal Render Pipeline/Lit";
+            const string UrpUnlit = "Universal Render Pipeline/Unlit";
 
-            // Generate crisp multi-channel PBR maps via Auburn/FastNoiseLite (OpenSimplex2 + Cellular + Domain Warp)
+            var heroMat = CreateOrResetMaterial("Mat_ArcaneHeroDefault", UrpLit);
+            var bossMat = CreateOrResetMaterial("Mat_ArcaneColossusArmor", UrpLit);
+            var bossBronzeMat = CreateOrResetMaterial("Mat_ArcaneBossBronze", UrpLit);
+            var sandMat = CreateOrResetMaterial("Mat_ArcaneSunkenSandstone", UrpLit);
+            var crystalMat = CreateOrResetMaterial("Mat_AetherCrystal", UrpLit);
+            var energyMat = CreateOrResetMaterial("Mat_RelicEnergyGlow", UrpLit);
+            var amberGlowMat = CreateOrResetMaterial("Mat_AmberEnergyGlow", UrpLit);
+            var waterMat = CreateOrResetMaterial("Mat_PlanarOasisWaterCaustics", UrpLit);
+            var telegraphMat = CreateOrResetMaterial("Mat_BossTelegraphRing", UrpUnlit);
+            var skyMat = CreateOrResetMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
+
+            // Synthesize multi-channel PBR maps via Auburn/FastNoiseLite (OpenSimplex2 + Cellular + Domain Warp)
             var sandPbr = FastNoisePBRGenerator.SynthesizeSet(
                 "FN_SunkenSandstone",
                 new Color(0.84f, 0.50f, 0.28f),
-                new Color(0.48f, 0.22f, 0.13f),
+                new Color(0.50f, 0.23f, 0.13f),
                 new Color(0.24f, 0.11f, 0.08f),
-                0.018f, 0.35f, 0.55f, 0.90f, 3.2f, 101
+                0.018f, 0.35f, 0.58f, 0.88f, 3.0f, 101, 512, 0.06f
             );
             var steelPbr = FastNoisePBRGenerator.SynthesizeSet(
                 "FN_RelicTitanium",
-                new Color(0.42f, 0.48f, 0.56f),
-                new Color(0.22f, 0.25f, 0.31f),
-                new Color(0.38f, 0.22f, 0.14f),
-                0.025f, 0.25f, 0.28f, 0.62f, 2.4f, 202
+                new Color(0.36f, 0.42f, 0.50f),
+                new Color(0.18f, 0.21f, 0.27f),
+                new Color(0.34f, 0.20f, 0.13f),
+                0.025f, 0.25f, 0.28f, 0.58f, 2.2f, 202, 512, 0.68f
+            );
+            var bronzePbr = FastNoisePBRGenerator.SynthesizeSet(
+                "FN_ColossusBronze",
+                new Color(0.74f, 0.52f, 0.30f),
+                new Color(0.38f, 0.25f, 0.15f),
+                new Color(0.20f, 0.14f, 0.10f),
+                0.022f, 0.28f, 0.30f, 0.60f, 2.4f, 255, 512, 0.64f
             );
             var heroPbr = FastNoisePBRGenerator.SynthesizeSet(
                 "FN_HeroCeramic",
-                new Color(0.56f, 0.60f, 0.68f),
-                new Color(0.28f, 0.32f, 0.40f),
-                new Color(0.18f, 0.20f, 0.26f),
-                0.032f, 0.18f, 0.30f, 0.58f, 1.8f, 303
+                new Color(0.76f, 0.80f, 0.86f),
+                new Color(0.50f, 0.54f, 0.62f),
+                new Color(0.28f, 0.31f, 0.38f),
+                0.032f, 0.18f, 0.28f, 0.52f, 1.6f, 303, 512, 0.50f
             );
+            var causticsTex = FastNoisePBRGenerator.SynthesizeCausticsTexture("FN_WaterCaustics", 512, 707);
 
-            ApplyPbrSet(sandMat, sandPbr, new Vector2(8f, 8f), 0.10f, 0.72f);
-            ApplyPbrSet(bossMat, steelPbr, new Vector2(2f, 2f), 0.52f, 0.45f);
-            ApplyPbrSet(heroMat, heroPbr, new Vector2(2f, 2f), 0.42f, 0.42f);
+            ApplyUrpLitPbrSet(sandMat, sandPbr, new Vector2(8f, 8f), Color.white, 0.08f, 0.28f, 1.15f);
+            ApplyUrpLitPbrSet(bossMat, steelPbr, new Vector2(2f, 2f), Color.white, 0.65f, 0.58f, 1.0f);
+            ApplyUrpLitPbrSet(bossBronzeMat, bronzePbr, new Vector2(2f, 2f), Color.white, 0.62f, 0.55f, 1.0f);
+            ApplyUrpLitPbrSet(heroMat, heroPbr, new Vector2(2f, 2f), Color.white, 0.45f, 0.62f, 0.9f);
 
-            // Crystal & Energy Conduit tuning
-            crystalMat.SetColor("_BaseColor", new Color(0.22f, 0.96f, 0.76f, 1f));
-            crystalMat.SetColor("_SubsurfaceColor", new Color(0.28f, 1.0f, 0.80f, 1f));
-            crystalMat.SetFloat("_SubsurfaceWeight", 1.2f);
-            crystalMat.SetColor("_RimColor", new Color(0.45f, 1.4f, 1.2f, 1f));
-            crystalMat.SetFloat("_RimStrength", 1.8f);
+            // Radiant Emerald-Teal Aether Crystal (with HDR bloom emission)
+            crystalMat.SetColor("_BaseColor", new Color(0.18f, 0.92f, 0.74f, 1f));
+            crystalMat.SetFloat("_Metallic", 0.15f);
+            crystalMat.SetFloat("_Smoothness", 0.92f);
+            crystalMat.EnableKeyword("_EMISSION");
+            crystalMat.SetColor("_EmissionColor", new Color(0.22f, 1.35f, 1.05f, 1f) * 2.1f);
+            crystalMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            crystalMat.enableInstancing = true;
             EditorUtility.SetDirty(crystalMat);
 
-            energyMat.SetColor("_BaseColor", new Color(0.22f, 0.92f, 1.0f, 1f));
-            energyMat.SetColor("_RimColor", new Color(0.4f, 1.5f, 1.8f, 1f));
-            energyMat.SetFloat("_RimStrength", 2.2f);
+            // Electric Cyan Energy Conduit / Blade / Holo-Map Glow
+            energyMat.SetColor("_BaseColor", new Color(0.21f, 0.89f, 0.97f, 1f));
+            energyMat.SetFloat("_Metallic", 0.10f);
+            energyMat.SetFloat("_Smoothness", 0.94f);
+            energyMat.EnableKeyword("_EMISSION");
+            energyMat.SetColor("_EmissionColor", new Color(0.24f, 1.15f, 1.40f, 1f) * 3.0f);
+            energyMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            energyMat.enableInstancing = true;
             EditorUtility.SetDirty(energyMat);
 
-            sandMat.enableInstancing = true;
-            bossMat.enableInstancing = true;
-            heroMat.enableInstancing = true;
+            // Warm Amber Campfire / Boss Exhaust Vent Glow
+            amberGlowMat.SetColor("_BaseColor", new Color(1.0f, 0.58f, 0.16f, 1f));
+            amberGlowMat.SetFloat("_Metallic", 0.08f);
+            amberGlowMat.SetFloat("_Smoothness", 0.85f);
+            amberGlowMat.EnableKeyword("_EMISSION");
+            amberGlowMat.SetColor("_EmissionColor", new Color(1.45f, 0.62f, 0.14f, 1f) * 3.0f);
+            amberGlowMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            amberGlowMat.enableInstancing = true;
+            EditorUtility.SetDirty(amberGlowMat);
+
+            // Shimmering Reflective Oasis Water + FastNoise Voronoi Caustics (URP Lit)
+            waterMat.SetColor("_BaseColor", new Color(0.45f, 0.92f, 0.98f, 1f));
+            if (causticsTex != null)
+            {
+                waterMat.SetTexture("_BaseMap", causticsTex);
+                waterMat.SetTexture("_EmissionMap", causticsTex);
+            }
+            if (sandPbr.normal != null)
+            {
+                waterMat.SetTexture("_BumpMap", sandPbr.normal);
+                waterMat.EnableKeyword("_NORMALMAP");
+                waterMat.SetFloat("_BumpScale", 0.28f);
+            }
+            waterMat.SetTextureScale("_BaseMap", new Vector2(5f, 5f));
+            waterMat.SetFloat("_Metallic", 0.32f);
+            waterMat.SetFloat("_Smoothness", 0.95f);
+            waterMat.EnableKeyword("_EMISSION");
+            waterMat.SetColor("_EmissionColor", new Color(0.14f, 0.68f, 0.78f, 1f));
+            waterMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            waterMat.enableInstancing = true;
+            EditorUtility.SetDirty(waterMat);
+
+            // Readable Transparent Crimson Telegraph Disc (URP Unlit)
+            telegraphMat.SetFloat("_Surface", 1f);
+            telegraphMat.SetFloat("_Blend", 0f);
+            telegraphMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            telegraphMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            telegraphMat.SetFloat("_ZWrite", 0f);
+            telegraphMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            telegraphMat.renderQueue = (int)RenderQueue.Transparent;
+            telegraphMat.SetColor("_BaseColor", new Color(1.0f, 0.18f, 0.16f, 0.45f));
+            EditorUtility.SetDirty(telegraphMat);
 
             return new MaterialBundle
             {
                 heroMat = heroMat,
                 bossMat = bossMat,
+                bossBronzeMat = bossBronzeMat,
                 sandstoneMat = sandMat,
                 waterMat = waterMat,
                 crystalMat = crystalMat,
                 energyMat = energyMat,
+                amberGlowMat = amberGlowMat,
                 telegraphMat = telegraphMat,
                 skyMat = skyMat
             };
         }
 
-        private static void ApplyPbrSet(Material mat, GeneratedPBRSet set, Vector2 tiling, float metallic, float roughnessScale)
+        private static void ApplyUrpLitPbrSet(
+            Material mat,
+            GeneratedPBRSet set,
+            Vector2 tiling,
+            Color tint,
+            float metallicFallback,
+            float smoothness,
+            float bumpScale)
         {
             if (mat == null) return;
+            mat.SetColor("_BaseColor", tint);
             if (set.albedo != null) mat.SetTexture("_BaseMap", set.albedo);
-            if (set.normal != null) mat.SetTexture("_BumpMap", set.normal);
-            if (set.roughness != null) mat.SetTexture("_RoughnessMap", set.roughness);
-            if (set.ao != null) mat.SetTexture("_OcclusionMap", set.ao);
             mat.SetTextureScale("_BaseMap", tiling);
-            mat.SetFloat("_Metallic", metallic);
-            mat.SetFloat("_RoughnessScale", roughnessScale);
+
+            if (set.normal != null)
+            {
+                mat.SetTexture("_BumpMap", set.normal);
+                mat.SetFloat("_BumpScale", bumpScale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            if (set.metallicSmoothness != null)
+            {
+                mat.SetTexture("_MetallicGlossMap", set.metallicSmoothness);
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+            }
+            if (set.ao != null)
+            {
+                mat.SetTexture("_OcclusionMap", set.ao);
+                mat.SetFloat("_OcclusionStrength", 0.85f);
+            }
+
+            mat.SetFloat("_Metallic", metallicFallback);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetFloat("_WorkflowMode", 1f); // Metallic workflow
+            mat.enableInstancing = true;
             EditorUtility.SetDirty(mat);
         }
 
@@ -219,27 +307,26 @@ namespace Relicfall.EditorTools
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 string n = r.gameObject.name.ToLowerInvariant();
-                if (n.Contains("water") || n.Contains("oasis") || n.Contains("circle"))
+                if (n.Contains("water") || n.Contains("oasis"))
+                {
                     r.sharedMaterial = mats.waterMat;
+                    if (r.GetComponent<CausticsUVScroller>() == null)
+                    {
+                        r.gameObject.AddComponent<CausticsUVScroller>();
+                    }
+                }
                 else if (n.Contains("crystal") || n.Contains("icosphere"))
+                {
                     r.sharedMaterial = mats.crystalMat;
-                else if (n.Contains("gantry") || n.Contains("monolith") || n.Contains("cube") || n.Contains("cylinder"))
+                }
+                else if (n.Contains("gantry") || n.Contains("monolith") || n.Contains("pillar") || n.Contains("span"))
+                {
                     r.sharedMaterial = mats.bossMat;
+                }
                 else
+                {
                     r.sharedMaterial = mats.sandstoneMat;
-            }
-        }
-
-        private static void ApplyCharacterMaterials(GameObject root, Material bodyMat, Material glowMat)
-        {
-            if (root == null) return;
-            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
-            {
-                string n = r.gameObject.name.ToLowerInvariant();
-                if (n.Contains("energy") || n.Contains("core") || n.Contains("lens") || n.Contains("cone") || n.Contains("icosphere"))
-                    r.sharedMaterial = glowMat;
-                else
-                    r.sharedMaterial = bodyMat;
+                }
             }
         }
 
@@ -261,16 +348,19 @@ namespace Relicfall.EditorTools
 
         private static PrefabBundle CreateCombatPrefabs(MaterialBundle mats)
         {
-            // 1. Telegraph Hazard Prefab
-            var teleObj = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            // 1. Circular Crimson Telegraph Hazard Prefab (Cylinder disc = true circle, zero square corners)
+            var teleObj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             teleObj.name = "TelegraphHazard";
             Object.DestroyImmediate(teleObj.GetComponent<Collider>());
-            teleObj.GetComponent<Renderer>().sharedMaterial = mats.telegraphMat;
+            teleObj.transform.localScale = new Vector3(4f, 0.03f, 4f);
+            var teleRenderer = teleObj.GetComponent<Renderer>();
+            teleRenderer.sharedMaterial = mats.telegraphMat;
+            teleRenderer.shadowCastingMode = ShadowCastingMode.Off;
             teleObj.AddComponent<TelegraphHazard>();
             var telePrefabGo = PrefabUtility.SaveAsPrefabAsset(teleObj, $"{PrefabRoot}/TelegraphHazard.prefab");
             Object.DestroyImmediate(teleObj);
 
-            // 2. Frontier Scout Enemy Prefab
+            // 2. Frontier Scout Enemy Prefab (Dark Titanium + Glowing Amber Visor)
             var scoutObj = new GameObject("Enemy_FrontierScout");
             var scoutCol = scoutObj.AddComponent<CapsuleCollider>();
             scoutCol.center = new Vector3(0f, 1.1f, 0f);
@@ -284,14 +374,14 @@ namespace Relicfall.EditorTools
             var scoutEye = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Object.DestroyImmediate(scoutEye.GetComponent<Collider>());
             scoutEye.transform.SetParent(scoutObj.transform);
-            scoutEye.transform.localPosition = new Vector3(0f, 1.45f, 0.48f);
+            scoutEye.transform.localPosition = new Vector3(0f, 1.48f, 0.48f);
             scoutEye.transform.localScale = Vector3.one * 0.36f;
-            scoutEye.GetComponent<Renderer>().sharedMaterial = mats.energyMat;
+            scoutEye.GetComponent<Renderer>().sharedMaterial = mats.amberGlowMat;
             scoutObj.AddComponent<ColossusBossController>();
             var scoutPrefab = PrefabUtility.SaveAsPrefabAsset(scoutObj, $"{PrefabRoot}/Enemy_FrontierScout.prefab");
             Object.DestroyImmediate(scoutObj);
 
-            // 3. Elite Relic Warden Prefab
+            // 3. Elite Relic Warden Prefab (Weathered Bronze + Glowing Cyan Core)
             var eliteObj = new GameObject("Enemy_RelicWarden");
             var eliteCol = eliteObj.AddComponent<CapsuleCollider>();
             eliteCol.center = new Vector3(0f, 1.5f, 0f);
@@ -302,12 +392,18 @@ namespace Relicfall.EditorTools
             eliteMesh.transform.SetParent(eliteObj.transform);
             eliteMesh.transform.localPosition = new Vector3(0f, 1.5f, 0f);
             eliteMesh.transform.localScale = new Vector3(1.45f, 1.45f, 1.45f);
-            eliteMesh.GetComponent<Renderer>().sharedMaterial = mats.bossMat;
+            eliteMesh.GetComponent<Renderer>().sharedMaterial = mats.bossBronzeMat;
+            var eliteCore = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Object.DestroyImmediate(eliteCore.GetComponent<Collider>());
+            eliteCore.transform.SetParent(eliteObj.transform);
+            eliteCore.transform.localPosition = new Vector3(0f, 1.85f, 0.65f);
+            eliteCore.transform.localScale = Vector3.one * 0.52f;
+            eliteCore.GetComponent<Renderer>().sharedMaterial = mats.energyMat;
             eliteObj.AddComponent<ColossusBossController>();
             var elitePrefab = PrefabUtility.SaveAsPrefabAsset(eliteObj, $"{PrefabRoot}/Enemy_RelicWarden.prefab");
             Object.DestroyImmediate(eliteObj);
 
-            // 4. Playable Forgotten Guardian Boss Prefab (Wraps Blender .glb + textured URP materials + Collider)
+            // 4. Playable Forgotten Guardian Boss Prefab (Upright Blender .glb + multi-part URP Lit PBR + Collider)
             var bossObj = new GameObject("Boss_ForgottenGuardian_Playable");
             var bossCol = bossObj.AddComponent<SphereCollider>();
             bossCol.center = new Vector3(0f, 2.2f, 0f);
@@ -317,7 +413,9 @@ namespace Relicfall.EditorTools
             {
                 var inst = Object.Instantiate(rawBossGlb, bossObj.transform);
                 inst.transform.localPosition = Vector3.zero;
-                ApplyCharacterMaterials(inst, mats.bossMat, mats.energyMat);
+                inst.transform.localRotation = Quaternion.identity;
+                RelicfallMaterialStylizer.ApplyBossMultiPartMaterials(
+                    inst, mats.bossBronzeMat, mats.bossMat, mats.energyMat, mats.amberGlowMat);
             }
             else
             {
@@ -326,7 +424,7 @@ namespace Relicfall.EditorTools
                 fallback.transform.SetParent(bossObj.transform);
                 fallback.transform.localPosition = new Vector3(0f, 2.2f, 0f);
                 fallback.transform.localScale = new Vector3(3.4f, 2.6f, 3.4f);
-                fallback.GetComponent<Renderer>().sharedMaterial = mats.bossMat;
+                fallback.GetComponent<Renderer>().sharedMaterial = mats.bossBronzeMat;
             }
             bossObj.AddComponent<ColossusBossController>();
             var bossPrefab = PrefabUtility.SaveAsPrefabAsset(bossObj, $"{PrefabRoot}/Boss_ForgottenGuardian_Playable.prefab");
@@ -508,11 +606,41 @@ namespace Relicfall.EditorTools
             EditorUtility.SetDirty(so);
         }
 
-        private static void AttachBakedLightingAndPostProcess(Material skyMat)
+        private static void AttachBakedLightingAndPostProcess(Material skyMat, bool realtimeOasisProbe)
         {
             if (skyMat != null) RenderSettings.skybox = skyMat;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.58f, 0.50f, 0.44f);
+            RenderSettings.ambientEquatorColor = new Color(0.46f, 0.31f, 0.22f);
+            RenderSettings.ambientGroundColor = new Color(0.16f, 0.18f, 0.24f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.79f, 0.51f, 0.33f);
+            RenderSettings.fogDensity = 0.011f;
+
+            // Tune golden-hour directional sun + crisp soft shadows
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+            {
+                if (l.type == LightType.Directional)
+                {
+                    l.transform.rotation = Quaternion.Euler(36f, -38f, 0f);
+                    l.color = new Color(1.0f, 0.86f, 0.66f);
+                    l.intensity = 2.15f;
+                    l.shadows = LightShadows.Soft;
+                    l.shadowStrength = 0.82f;
+                }
+            }
+
+            // Enable URP Post-Processing (ACES, HDR Bloom, Motion Blur, Split Toning) + FXAA on Main Camera
+            if (Camera.main != null)
+            {
+                var camData = Camera.main.GetUniversalAdditionalCameraData();
+                if (camData != null)
+                {
+                    camData.renderPostProcessing = true;
+                    camData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                }
+            }
 
             var volObj = new GameObject("GlobalPostProcessVolume");
             volObj.AddComponent<Volume>();
@@ -527,10 +655,17 @@ namespace Relicfall.EditorTools
                 new Vector3(0, 4.5f, 0)
             };
 
-            var reflObj = new GameObject("Baked_ReflectionProbe");
-            reflObj.transform.position = new Vector3(0, 3.5f, 0);
+            var reflObj = new GameObject(realtimeOasisProbe ? "Oasis_RealtimeReflectionProbe" : "Baked_ReflectionProbe");
+            reflObj.transform.position = new Vector3(0, realtimeOasisProbe ? 1.8f : 3.5f, 0);
             var rp = reflObj.AddComponent<ReflectionProbe>();
-            rp.mode = ReflectionProbeMode.Baked;
+            rp.mode = realtimeOasisProbe ? ReflectionProbeMode.Realtime : ReflectionProbeMode.Baked;
+            if (realtimeOasisProbe)
+            {
+                rp.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
+                rp.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+                rp.resolution = 256;
+                rp.boxProjection = true;
+            }
             rp.size = new Vector3(50, 20, 50);
         }
 
@@ -558,6 +693,113 @@ namespace Relicfall.EditorTools
             return ps;
         }
 
+        private static void BuildHangarCampEnvironment(MaterialBundle mats)
+        {
+            // Ground sandstone plateau
+            var deck = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            deck.name = "HangarDeckFloor";
+            deck.transform.localScale = new Vector3(8f, 1f, 8f);
+            deck.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
+
+            // Hero Relic Pedestal Dais beneath Vance
+            var daisBase = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            daisBase.name = "HeroPedestal_Base";
+            daisBase.transform.position = new Vector3(0.45f, 0.05f, 0.2f);
+            daisBase.transform.localScale = new Vector3(2.35f, 0.05f, 2.35f);
+            daisBase.GetComponent<Renderer>().sharedMaterial = mats.bossMat;
+
+            var daisRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            daisRing.name = "HeroPedestal_EnergyRing";
+            Object.DestroyImmediate(daisRing.GetComponent<Collider>());
+            daisRing.transform.position = new Vector3(0.45f, 0.105f, 0.2f);
+            daisRing.transform.localScale = new Vector3(2.12f, 0.012f, 2.12f);
+            daisRing.GetComponent<Renderer>().sharedMaterial = mats.energyMat;
+
+            // Campfire Stone Ring + Glowing Amber Core (Left of Hero)
+            var fireRoot = new GameObject("Hangar_CampfireSet");
+            fireRoot.transform.position = new Vector3(-2.35f, 0f, -1.15f);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 2f / 8f;
+                var stone = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                stone.name = $"CampfireStone_{i}";
+                stone.transform.SetParent(fireRoot.transform);
+                stone.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.62f, 0.14f, Mathf.Sin(a) * 0.62f);
+                stone.transform.localScale = new Vector3(0.36f, 0.24f, 0.34f);
+                stone.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
+            }
+            var embers = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            embers.name = "Campfire_EmberCore";
+            Object.DestroyImmediate(embers.GetComponent<Collider>());
+            embers.transform.SetParent(fireRoot.transform);
+            embers.transform.localPosition = new Vector3(0f, 0.24f, 0f);
+            embers.transform.localScale = new Vector3(0.55f, 0.62f, 0.55f);
+            embers.GetComponent<Renderer>().sharedMaterial = mats.amberGlowMat;
+
+            var fireLightObj = new GameObject("Hangar_CampfireLight");
+            fireLightObj.transform.position = new Vector3(-2.35f, 1.35f, -1.15f);
+            var fl = fireLightObj.AddComponent<Light>();
+            fl.type = LightType.Point;
+            fl.color = new Color(1f, 0.52f, 0.18f);
+            fl.intensity = 14f;
+            fl.range = 12f;
+
+            // Holographic Frontier Map Table (Right of Hero)
+            var holoRoot = new GameObject("Hangar_HoloMapTable");
+            holoRoot.transform.position = new Vector3(3.15f, 0f, -1.15f);
+            var tableBase = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            tableBase.transform.SetParent(holoRoot.transform);
+            tableBase.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+            tableBase.transform.localScale = new Vector3(1.1f, 0.55f, 1.1f);
+            tableBase.GetComponent<Renderer>().sharedMaterial = mats.bossMat;
+
+            var holoDisc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Object.DestroyImmediate(holoDisc.GetComponent<Collider>());
+            holoDisc.transform.SetParent(holoRoot.transform);
+            holoDisc.transform.localPosition = new Vector3(0f, 1.24f, 0f);
+            holoDisc.transform.localScale = new Vector3(1.45f, 0.03f, 1.45f);
+            holoDisc.GetComponent<Renderer>().sharedMaterial = mats.energyMat;
+
+            var holoLightObj = new GameObject("Hangar_HoloMapLight");
+            holoLightObj.transform.position = new Vector3(3.15f, 2.0f, -1.15f);
+            var hl = holoLightObj.AddComponent<Light>();
+            hl.type = LightType.Point;
+            hl.color = new Color(0.21f, 0.89f, 0.97f);
+            hl.intensity = 12f;
+            hl.range = 11f;
+
+            // Distant Canyon Monolith Arches & Glowing Emerald Aether Crystals for horizon depth
+            Vector3[] pillarPositions =
+            {
+                new(-9.5f, 3.8f, -9.5f), new(-5.2f, 2.9f, -12.5f),
+                new(6.8f, 4.2f, -11.0f), new(11.5f, 5.1f, -8.5f),
+                new(0.2f, 3.4f, -15.5f)
+            };
+            for (int i = 0; i < pillarPositions.Length; i++)
+            {
+                var p = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                p.name = $"CanyonBackdrop_Monolith_{i}";
+                p.transform.position = pillarPositions[i];
+                p.transform.rotation = Quaternion.Euler(0f, i * 28f, (i % 2 == 0 ? 5f : -6f));
+                p.transform.localScale = new Vector3(2.4f + (i % 3) * 0.7f, pillarPositions[i].y * 2.1f, 2.2f);
+                p.GetComponent<Renderer>().sharedMaterial = i % 2 == 0 ? mats.sandstoneMat : mats.bossMat;
+            }
+
+            Vector3[] crystalPositions =
+            {
+                new(-4.8f, 0.7f, -4.6f), new(5.4f, 0.85f, -5.2f), new(-1.2f, 0.55f, -6.4f)
+            };
+            for (int i = 0; i < crystalPositions.Length; i++)
+            {
+                var c = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                c.name = $"Hangar_AetherCrystal_{i}";
+                c.transform.position = crystalPositions[i];
+                c.transform.rotation = Quaternion.Euler(14f, i * 65f, -12f);
+                c.transform.localScale = new Vector3(0.45f, 1.15f, 0.45f);
+                c.GetComponent<Renderer>().sharedMaterial = mats.crystalMat;
+            }
+        }
+
         private static void CreateStarterScenes(HeroConfigSO[] heroes, LevelConfigSO[] levels, MaterialBundle mats, PrefabBundle prefabs)
         {
             var panelSettings = GetOrCreatePanelSettings();
@@ -571,34 +813,16 @@ namespace Relicfall.EditorTools
 
             // 1. HangarHub Scene
             var hangarScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            AttachBakedLightingAndPostProcess(mats.skyMat);
+            AttachBakedLightingAndPostProcess(mats.skyMat, false);
             new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
             var camDirector = Camera.main.gameObject.AddComponent<HangarCameraDirector>();
+            Camera.main.transform.position = new Vector3(0.45f, 2.2f, 6.2f);
+            Camera.main.transform.LookAt(new Vector3(0.3f, 1.4f, -0.4f));
 
-            var deck = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            deck.name = "HangarDeckFloor";
-            deck.transform.localScale = new Vector3(4.5f, 1f, 4.5f);
-            deck.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
-
-            // Warm Campfire & Cyan Holo-Table Accent Lights
-            var fireLightObj = new GameObject("Hangar_CampfireLight");
-            fireLightObj.transform.position = new Vector3(-2.4f, 1.4f, -1.2f);
-            var fl = fireLightObj.AddComponent<Light>();
-            fl.type = LightType.Point;
-            fl.color = new Color(1f, 0.52f, 0.18f);
-            fl.intensity = 12f;
-            fl.range = 12f;
-
-            var holoLightObj = new GameObject("Hangar_HoloMapLight");
-            holoLightObj.transform.position = new Vector3(3.0f, 1.8f, -1.0f);
-            var hl = holoLightObj.AddComponent<Light>();
-            hl.type = LightType.Point;
-            hl.color = new Color(0.21f, 0.89f, 0.97f);
-            hl.intensity = 10f;
-            hl.range = 10f;
+            BuildHangarCampEnvironment(mats);
 
             var stageAnchor = new GameObject("HeroStageMount");
-            stageAnchor.transform.position = new Vector3(0.45f, 0f, 0.2f);
+            stageAnchor.transform.position = new Vector3(0.45f, 0.10f, 0.2f);
             stageAnchor.transform.rotation = Quaternion.Euler(0f, 165f, 0f);
 
             var uiObj = new GameObject("HangarUI");
@@ -617,16 +841,22 @@ namespace Relicfall.EditorTools
             hangarSO.FindProperty("defaultLevel").objectReferenceValue = levels[0];
             hangarSO.FindProperty("cameraDirector").objectReferenceValue = camDirector;
             hangarSO.FindProperty("heroStageMount").objectReferenceValue = stageAnchor.transform;
+            hangarSO.FindProperty("heroBodyMaterial").objectReferenceValue = mats.heroMat;
+            hangarSO.FindProperty("heroGlowMaterial").objectReferenceValue = mats.energyMat;
             hangarSO.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(hangarScene, $"{SceneRoot}/HangarHub.unity");
 
             // 2. Combat_SunkenCanyons Scene
             var combatScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            AttachBakedLightingAndPostProcess(mats.skyMat);
+            AttachBakedLightingAndPostProcess(mats.skyMat, true);
             new GameObject("GameBootstrap").AddComponent<GameBootstrap>();
             var combatCam = Camera.main.gameObject.AddComponent<CombatCameraRig>();
+            Camera.main.transform.position = new Vector3(0f, 11.2f, -21.4f);
+            Camera.main.transform.LookAt(new Vector3(0f, 1.1f, -9f));
 
+            Mesh instancedMonolithMesh = null;
+            bool hasArenaWater = false;
             var arenaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelRoot}/Env_SunkenCanyons_Arena.glb");
             if (arenaPrefab != null)
             {
@@ -634,23 +864,37 @@ namespace Relicfall.EditorTools
                 ApplyArenaMaterials(arenaInst, mats);
                 foreach (var mf in arenaInst.GetComponentsInChildren<MeshFilter>())
                 {
+                    string n = mf.gameObject.name.ToLowerInvariant();
+                    if (n.Contains("water") || n.Contains("oasis"))
+                    {
+                        hasArenaWater = true;
+                        continue;
+                    }
+                    if (instancedMonolithMesh == null && n.Contains("monolith"))
+                    {
+                        instancedMonolithMesh = mf.sharedMesh;
+                    }
                     if (mf.GetComponent<Collider>() == null) mf.gameObject.AddComponent<MeshCollider>();
                 }
             }
+
             var groundCol = GameObject.CreatePrimitive(PrimitiveType.Plane);
             groundCol.name = "ArenaFloorCollider";
             groundCol.transform.position = new Vector3(0f, -0.02f, 0f);
-            groundCol.transform.localScale = new Vector3(6f, 1f, 6f);
+            groundCol.transform.localScale = new Vector3(8f, 1f, 8f);
             groundCol.GetComponent<Renderer>().enabled = arenaPrefab == null;
             groundCol.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
 
-            var waterPlane = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            waterPlane.name = "Oasis_PlanarReflectionWater";
-            Object.DestroyImmediate(waterPlane.GetComponent<Collider>());
-            waterPlane.transform.position = new Vector3(0f, 0.02f, 0f);
-            waterPlane.transform.localScale = new Vector3(1.5f, 1f, 1.5f);
-            waterPlane.GetComponent<Renderer>().sharedMaterial = mats.waterMat;
-            waterPlane.AddComponent<PlanarReflectionController>();
+            if (!hasArenaWater)
+            {
+                var waterPlane = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                waterPlane.name = "Oasis_PlanarReflectionWater";
+                Object.DestroyImmediate(waterPlane.GetComponent<Collider>());
+                waterPlane.transform.position = new Vector3(0f, 0.03f, 0f);
+                waterPlane.transform.localScale = new Vector3(1.5f, 1f, 1.5f);
+                waterPlane.GetComponent<Renderer>().sharedMaterial = mats.waterMat;
+                waterPlane.AddComponent<CausticsUVScroller>();
+            }
 
             var heroObj = new GameObject("PlayerHero_Vance");
             heroObj.transform.position = new Vector3(0f, 0.2f, -9f);
@@ -663,7 +907,18 @@ namespace Relicfall.EditorTools
             {
                 var visual = Object.Instantiate(heroes[0].sculptedHeroPrefab, heroObj.transform);
                 visual.transform.localPosition = Vector3.zero;
-                ApplyCharacterMaterials(visual, mats.heroMat, mats.energyMat);
+                visual.transform.localRotation = Quaternion.identity;
+                foreach (var r in visual.GetComponentsInChildren<Renderer>(true))
+                {
+                    var orig = r.sharedMaterials;
+                    var mapped = new Material[orig.Length];
+                    for (int i = 0; i < orig.Length; i++)
+                    {
+                        string sn = orig[i] != null ? orig[i].name.ToLowerInvariant() : r.gameObject.name.ToLowerInvariant();
+                        mapped[i] = (sn.Contains("energy") || sn.Contains("core") || sn.Contains("blade")) ? mats.energyMat : mats.heroMat;
+                    }
+                    r.sharedMaterials = mapped;
+                }
             }
             else
             {
@@ -675,7 +930,17 @@ namespace Relicfall.EditorTools
             }
 
             var instObj = new GameObject("GPUInstanced_CanyonMonoliths");
-            instObj.AddComponent<InstancedPropRenderer>();
+            var instRenderer = instObj.AddComponent<InstancedPropRenderer>();
+            if (instancedMonolithMesh != null)
+            {
+                var instSO = new SerializedObject(instRenderer);
+                instSO.FindProperty("propMesh").objectReferenceValue = instancedMonolithMesh;
+                instSO.FindProperty("instancedMaterial").objectReferenceValue = mats.sandstoneMat;
+                instSO.FindProperty("instanceCount").intValue = 80;
+                instSO.FindProperty("innerRadius").floatValue = 25f;
+                instSO.FindProperty("outerRadius").floatValue = 58f;
+                instSO.ApplyModifiedPropertiesWithoutUndo();
+            }
 
             var netObj = new GameObject("NetworkingRig");
             var wsClient = netObj.AddComponent<RelicfallWebSocketClient>();
@@ -704,10 +969,15 @@ namespace Relicfall.EditorTools
             var entry = directorObj.AddComponent<CombatSceneEntry>();
             var entrySO = new SerializedObject(entry);
             entrySO.FindProperty("defaultHero").objectReferenceValue = heroes[0];
+            var entryRoster = entrySO.FindProperty("heroRoster");
+            entryRoster.arraySize = heroes.Length;
+            for (int i = 0; i < heroes.Length; i++) entryRoster.GetArrayElementAtIndex(i).objectReferenceValue = heroes[i];
             entrySO.FindProperty("defaultLevel").objectReferenceValue = levels[0];
             entrySO.FindProperty("heroController").objectReferenceValue = heroCombat;
             entrySO.FindProperty("runDirector").objectReferenceValue = runDirector;
             entrySO.FindProperty("cameraRig").objectReferenceValue = combatCam;
+            entrySO.FindProperty("heroBodyMaterial").objectReferenceValue = mats.heroMat;
+            entrySO.FindProperty("heroGlowMaterial").objectReferenceValue = mats.energyMat;
             entrySO.ApplyModifiedPropertiesWithoutUndo();
 
             var combatUiObj = new GameObject("CombatUI");
