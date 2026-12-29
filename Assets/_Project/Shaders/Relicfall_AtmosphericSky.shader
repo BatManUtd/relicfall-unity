@@ -2,11 +2,11 @@ Shader "Relicfall/AtmosphericSky"
 {
     Properties
     {
-        _TopColor("Zenith Sky Color", Color) = (0.14, 0.23, 0.34, 1)
-        _HorizonColor("Horizon Haze Color", Color) = (0.88, 0.62, 0.40, 1)
-        [HDR] _SunColor("Sun Halo Color", Color) = (1.6, 1.25, 0.85, 1)
-        _SunDirection("Sun Direction", Vector) = (0.45, 0.32, -0.82, 0)
-        _Exponent("Horizon Falloff", Range(0.2, 2.5)) = 0.68
+        _TopColor("Zenith Sky Color", Color) = (0.18, 0.39, 0.64, 1)
+        _HorizonColor("Horizon Haze Color", Color) = (0.96, 0.69, 0.42, 1)
+        [HDR] _SunColor("Sun Halo Color", Color) = (1.8, 1.38, 0.88, 1)
+        _SunDirection("Sun Direction", Vector) = (0.45, 0.28, 0.84, 0)
+        _Exponent("Horizon Falloff", Range(0.2, 2.5)) = 0.62
     }
 
     SubShader
@@ -44,10 +44,10 @@ Shader "Relicfall/AtmosphericSky"
             half4 Frag(Varyings IN) : SV_Target
             {
                 float3 dir = normalize(IN.dirWS);
-                half h = saturate(dir.y * 1.15h + 0.15h);
+                half h = saturate(dir.y * 1.15h + 0.12h);
                 half3 col = lerp(_HorizonColor.rgb, _TopColor.rgb, pow(h, _Exponent));
                 float sunDot = max(dot(dir, normalize(_SunDirection.xyz)), 0.0);
-                half halo = pow(sunDot, 14.0) * 0.42h + pow(sunDot, 160.0) * 1.15h;
+                half halo = (half)pow(sunDot, 10.0) * 0.48h + (half)pow(sunDot, 120.0) * 1.25h;
                 col += _SunColor.rgb * halo;
                 return half4(col, 1.0h);
             }

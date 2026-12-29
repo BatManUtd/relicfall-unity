@@ -116,6 +116,8 @@ namespace Relicfall.EditorTools
             public Material bossMat;
             public Material sandstoneMat;
             public Material waterMat;
+            public Material crystalMat;
+            public Material energyMat;
             public Material telegraphMat;
             public Material skyMat;
         }
@@ -130,17 +132,57 @@ namespace Relicfall.EditorTools
 
         private static MaterialBundle CreateStylizedMaterials()
         {
-            var heroMat = CreateMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
-            var bossMat = CreateMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
-            var sandMat = CreateMaterial("Mat_ArcaneSunkenSandstone", "Relicfall/ArcaneStylizedLit");
-            var waterMat = CreateMaterial("Mat_PlanarOasisWaterCaustics", "Relicfall/PlanarWaterCaustics");
-            var telegraphMat = CreateMaterial("Mat_BossTelegraphRing", "Relicfall/TelegraphRing");
-            var skyMat = CreateMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
-            CreateMaterial("Mat_VolumetricFogScatter", "Relicfall/VolumetricFogScatter");
-            CreateMaterial("Mat_EnergySlashCyanGold", "Relicfall/EnergySlashVFX");
+            var heroMat = CreateOrResetMaterial("Mat_ArcaneHeroDefault", "Relicfall/ArcaneStylizedLit");
+            var bossMat = CreateOrResetMaterial("Mat_ArcaneColossusArmor", "Relicfall/ArcaneStylizedLit");
+            var sandMat = CreateOrResetMaterial("Mat_ArcaneSunkenSandstone", "Relicfall/ArcaneStylizedLit");
+            var crystalMat = CreateOrResetMaterial("Mat_AetherCrystal", "Relicfall/ArcaneStylizedLit");
+            var energyMat = CreateOrResetMaterial("Mat_RelicEnergyGlow", "Relicfall/ArcaneStylizedLit");
+            var waterMat = CreateOrResetMaterial("Mat_PlanarOasisWaterCaustics", "Relicfall/PlanarWaterCaustics");
+            var telegraphMat = CreateOrResetMaterial("Mat_BossTelegraphRing", "Relicfall/TelegraphRing");
+            var skyMat = CreateOrResetMaterial("Mat_Sky_SunkenCanyons", "Relicfall/AtmosphericSky");
+            CreateOrResetMaterial("Mat_VolumetricFogScatter", "Relicfall/VolumetricFogScatter");
+            CreateOrResetMaterial("Mat_EnergySlashCyanGold", "Relicfall/EnergySlashVFX");
 
-            BindPbrTextures(sandMat, "Sandstone");
-            BindPbrTextures(bossMat, "RelicSteel");
+            // Generate crisp multi-channel PBR maps via Auburn/FastNoiseLite (OpenSimplex2 + Cellular + Domain Warp)
+            var sandPbr = FastNoisePBRGenerator.SynthesizeSet(
+                "FN_SunkenSandstone",
+                new Color(0.84f, 0.50f, 0.28f),
+                new Color(0.48f, 0.22f, 0.13f),
+                new Color(0.24f, 0.11f, 0.08f),
+                0.018f, 0.35f, 0.55f, 0.90f, 3.2f, 101
+            );
+            var steelPbr = FastNoisePBRGenerator.SynthesizeSet(
+                "FN_RelicTitanium",
+                new Color(0.42f, 0.48f, 0.56f),
+                new Color(0.22f, 0.25f, 0.31f),
+                new Color(0.38f, 0.22f, 0.14f),
+                0.025f, 0.25f, 0.28f, 0.62f, 2.4f, 202
+            );
+            var heroPbr = FastNoisePBRGenerator.SynthesizeSet(
+                "FN_HeroCeramic",
+                new Color(0.56f, 0.60f, 0.68f),
+                new Color(0.28f, 0.32f, 0.40f),
+                new Color(0.18f, 0.20f, 0.26f),
+                0.032f, 0.18f, 0.30f, 0.58f, 1.8f, 303
+            );
+
+            ApplyPbrSet(sandMat, sandPbr, new Vector2(8f, 8f), 0.10f, 0.72f);
+            ApplyPbrSet(bossMat, steelPbr, new Vector2(2f, 2f), 0.52f, 0.45f);
+            ApplyPbrSet(heroMat, heroPbr, new Vector2(2f, 2f), 0.42f, 0.42f);
+
+            // Crystal & Energy Conduit tuning
+            crystalMat.SetColor("_BaseColor", new Color(0.22f, 0.96f, 0.76f, 1f));
+            crystalMat.SetColor("_SubsurfaceColor", new Color(0.28f, 1.0f, 0.80f, 1f));
+            crystalMat.SetFloat("_SubsurfaceWeight", 1.2f);
+            crystalMat.SetColor("_RimColor", new Color(0.45f, 1.4f, 1.2f, 1f));
+            crystalMat.SetFloat("_RimStrength", 1.8f);
+            EditorUtility.SetDirty(crystalMat);
+
+            energyMat.SetColor("_BaseColor", new Color(0.22f, 0.92f, 1.0f, 1f));
+            energyMat.SetColor("_RimColor", new Color(0.4f, 1.5f, 1.8f, 1f));
+            energyMat.SetFloat("_RimStrength", 2.2f);
+            EditorUtility.SetDirty(energyMat);
+
             sandMat.enableInstancing = true;
             bossMat.enableInstancing = true;
             heroMat.enableInstancing = true;
@@ -151,14 +193,75 @@ namespace Relicfall.EditorTools
                 bossMat = bossMat,
                 sandstoneMat = sandMat,
                 waterMat = waterMat,
+                crystalMat = crystalMat,
+                energyMat = energyMat,
                 telegraphMat = telegraphMat,
                 skyMat = skyMat
             };
         }
 
+        private static void ApplyPbrSet(Material mat, GeneratedPBRSet set, Vector2 tiling, float metallic, float roughnessScale)
+        {
+            if (mat == null) return;
+            if (set.albedo != null) mat.SetTexture("_BaseMap", set.albedo);
+            if (set.normal != null) mat.SetTexture("_BumpMap", set.normal);
+            if (set.roughness != null) mat.SetTexture("_RoughnessMap", set.roughness);
+            if (set.ao != null) mat.SetTexture("_OcclusionMap", set.ao);
+            mat.SetTextureScale("_BaseMap", tiling);
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_RoughnessScale", roughnessScale);
+            EditorUtility.SetDirty(mat);
+        }
+
+        private static void ApplyArenaMaterials(GameObject root, MaterialBundle mats)
+        {
+            if (root == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                string n = r.gameObject.name.ToLowerInvariant();
+                if (n.Contains("water") || n.Contains("oasis") || n.Contains("circle"))
+                    r.sharedMaterial = mats.waterMat;
+                else if (n.Contains("crystal") || n.Contains("icosphere"))
+                    r.sharedMaterial = mats.crystalMat;
+                else if (n.Contains("gantry") || n.Contains("monolith") || n.Contains("cube") || n.Contains("cylinder"))
+                    r.sharedMaterial = mats.bossMat;
+                else
+                    r.sharedMaterial = mats.sandstoneMat;
+            }
+        }
+
+        private static void ApplyCharacterMaterials(GameObject root, Material bodyMat, Material glowMat)
+        {
+            if (root == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                string n = r.gameObject.name.ToLowerInvariant();
+                if (n.Contains("energy") || n.Contains("core") || n.Contains("lens") || n.Contains("cone") || n.Contains("icosphere"))
+                    r.sharedMaterial = glowMat;
+                else
+                    r.sharedMaterial = bodyMat;
+            }
+        }
+
+        private static Material CreateOrResetMaterial(string name, string shaderName)
+        {
+            string path = $"{MatRoot}/{name}.mat";
+            var shader = Shader.Find(shaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null)
+            {
+                existing.shader = shader;
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
+            var mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
         private static PrefabBundle CreateCombatPrefabs(MaterialBundle mats)
         {
-            // 1. Telegraph Hazard Prefab (Quad using Relicfall/TelegraphRing shader)
+            // 1. Telegraph Hazard Prefab
             var teleObj = GameObject.CreatePrimitive(PrimitiveType.Quad);
             teleObj.name = "TelegraphHazard";
             Object.DestroyImmediate(teleObj.GetComponent<Collider>());
@@ -167,7 +270,7 @@ namespace Relicfall.EditorTools
             var telePrefabGo = PrefabUtility.SaveAsPrefabAsset(teleObj, $"{PrefabRoot}/TelegraphHazard.prefab");
             Object.DestroyImmediate(teleObj);
 
-            // 2. Frontier Scout Enemy Prefab (Collider + ColossusBossController)
+            // 2. Frontier Scout Enemy Prefab
             var scoutObj = new GameObject("Enemy_FrontierScout");
             var scoutCol = scoutObj.AddComponent<CapsuleCollider>();
             scoutCol.center = new Vector3(0f, 1.1f, 0f);
@@ -183,6 +286,7 @@ namespace Relicfall.EditorTools
             scoutEye.transform.SetParent(scoutObj.transform);
             scoutEye.transform.localPosition = new Vector3(0f, 1.45f, 0.48f);
             scoutEye.transform.localScale = Vector3.one * 0.36f;
+            scoutEye.GetComponent<Renderer>().sharedMaterial = mats.energyMat;
             scoutObj.AddComponent<ColossusBossController>();
             var scoutPrefab = PrefabUtility.SaveAsPrefabAsset(scoutObj, $"{PrefabRoot}/Enemy_FrontierScout.prefab");
             Object.DestroyImmediate(scoutObj);
@@ -203,7 +307,7 @@ namespace Relicfall.EditorTools
             var elitePrefab = PrefabUtility.SaveAsPrefabAsset(eliteObj, $"{PrefabRoot}/Enemy_RelicWarden.prefab");
             Object.DestroyImmediate(eliteObj);
 
-            // 4. Playable Forgotten Guardian Boss Prefab (Wraps Blender .glb + Hitbox Collider + AI)
+            // 4. Playable Forgotten Guardian Boss Prefab (Wraps Blender .glb + textured URP materials + Collider)
             var bossObj = new GameObject("Boss_ForgottenGuardian_Playable");
             var bossCol = bossObj.AddComponent<SphereCollider>();
             bossCol.center = new Vector3(0f, 2.2f, 0f);
@@ -213,6 +317,7 @@ namespace Relicfall.EditorTools
             {
                 var inst = Object.Instantiate(rawBossGlb, bossObj.transform);
                 inst.transform.localPosition = Vector3.zero;
+                ApplyCharacterMaterials(inst, mats.bossMat, mats.energyMat);
             }
             else
             {
@@ -234,33 +339,6 @@ namespace Relicfall.EditorTools
                 playableBoss = bossPrefab,
                 telegraphHazard = telePrefabGo.GetComponent<TelegraphHazard>()
             };
-        }
-
-        private static void BindPbrTextures(Material mat, string prefix)
-        {
-            if (mat == null) return;
-            var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Albedo.png");
-            var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Normal.png");
-            var rough = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_Roughness.png");
-            var ao = AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{prefix}_AO.png");
-
-            if (albedo != null) mat.SetTexture("_BaseMap", albedo);
-            if (normal != null) mat.SetTexture("_BumpMap", normal);
-            if (rough != null) mat.SetTexture("_RoughnessMap", rough);
-            if (ao != null) mat.SetTexture("_OcclusionMap", ao);
-            EditorUtility.SetDirty(mat);
-        }
-
-        private static Material CreateMaterial(string name, string shaderName)
-        {
-            string path = $"{MatRoot}/{name}.mat";
-            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (existing != null) return existing;
-
-            var shader = Shader.Find(shaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
-            var mat = new Material(shader);
-            AssetDatabase.CreateAsset(mat, path);
-            return mat;
         }
 
         private static HeroConfigSO[] CreateHeroConfigs()
@@ -460,6 +538,7 @@ namespace Relicfall.EditorTools
         {
             const string path = "Assets/_Project/UI/RelicfallPanelSettings.asset";
             const string themePath = "Assets/_Project/UI/RelicfallDefaultTheme.tss";
+            AssetDatabase.ImportAsset(themePath, ImportAssetOptions.ForceSynchronousImport);
             var theme = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath);
 
             var ps = AssetDatabase.LoadAssetAtPath<PanelSettings>(path);
@@ -473,6 +552,7 @@ namespace Relicfall.EditorTools
             ps.referenceResolution = new Vector2Int(1920, 1080);
             ps.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             ps.match = 0.5f;
+            ps.sortingOrder = 10f;
             if (theme != null) ps.themeStyleSheet = theme;
             EditorUtility.SetDirty(ps);
             return ps;
@@ -497,7 +577,7 @@ namespace Relicfall.EditorTools
 
             var deck = GameObject.CreatePrimitive(PrimitiveType.Plane);
             deck.name = "HangarDeckFloor";
-            deck.transform.localScale = new Vector3(3.2f, 1f, 3.2f);
+            deck.transform.localScale = new Vector3(4.5f, 1f, 4.5f);
             deck.GetComponent<Renderer>().sharedMaterial = mats.sandstoneMat;
 
             // Warm Campfire & Cyan Holo-Table Accent Lights
@@ -551,7 +631,7 @@ namespace Relicfall.EditorTools
             if (arenaPrefab != null)
             {
                 var arenaInst = Object.Instantiate(arenaPrefab);
-                // Ensure terrain has a MeshCollider so CharacterController walks solidly on the arena
+                ApplyArenaMaterials(arenaInst, mats);
                 foreach (var mf in arenaInst.GetComponentsInChildren<MeshFilter>())
                 {
                     if (mf.GetComponent<Collider>() == null) mf.gameObject.AddComponent<MeshCollider>();
@@ -583,6 +663,7 @@ namespace Relicfall.EditorTools
             {
                 var visual = Object.Instantiate(heroes[0].sculptedHeroPrefab, heroObj.transform);
                 visual.transform.localPosition = Vector3.zero;
+                ApplyCharacterMaterials(visual, mats.heroMat, mats.energyMat);
             }
             else
             {
