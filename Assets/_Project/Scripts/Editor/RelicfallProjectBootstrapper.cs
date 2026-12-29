@@ -30,6 +30,7 @@ namespace Relicfall.EditorTools
         private const string SceneRoot = "Assets/_Project/Scenes";
         private const string ModelRoot = "Assets/_Project/Models";
         private const string TexRoot = "Assets/_Project/Textures/Baked";
+        private const string SettingsRoot = "Assets/_Project/Settings";
 
         [MenuItem("RELICFALL/1. Generate All ScriptableObjects, Materials & Scenes", false, 10)]
         public static void GenerateFullProject()
@@ -47,6 +48,7 @@ namespace Relicfall.EditorTools
             }
 
             EnsureFolders();
+            EnsureUrpPipelineConfigured();
             ConfigureArtImportSettings();
             var mats = CreateStylizedMaterials();
             var prefabs = CreateCombatPrefabs(mats);
@@ -58,7 +60,7 @@ namespace Relicfall.EditorTools
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[RELICFALL] Project bootstrapped cleanly with URP 17 Lit PBR, animated Voronoi caustics, and upright Blender heroes — press Play!");
+            Debug.Log("[RELICFALL] URP 17 Pipeline activated + PBR materials, upright Blender heroes & scenes bootstrapped — press Play!");
         }
 
         private static void EnsureFolders()
@@ -71,13 +73,105 @@ namespace Relicfall.EditorTools
                 $"{DataRoot}/Augments",
                 MatRoot,
                 PrefabRoot,
-                SceneRoot
+                SceneRoot,
+                SettingsRoot
             };
             foreach (var d in dirs)
             {
                 if (!Directory.Exists(d)) Directory.CreateDirectory(d);
             }
             AssetDatabase.Refresh();
+        }
+
+        /// <summary>
+        /// Creates and activates a Unity 6 URP 17 UniversalRenderPipelineAsset + UniversalRendererData
+        /// (with PostProcessData, HDR, 4x MSAA, Soft Shadows, and Reflection Probe blending) across
+        /// GraphicsSettings.defaultRenderPipeline and every QualitySettings tier.
+        /// Without an assigned URP asset, Unity falls back to Built-in RP and renders every URP shader magenta.
+        /// </summary>
+        private static void EnsureUrpPipelineConfigured()
+        {
+            const string rendererPath = SettingsRoot + "/Relicfall_URP_Renderer.asset";
+            const string pipelinePath = SettingsRoot + "/Relicfall_URP_PipelineAsset.asset";
+
+            var rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (rendererData == null)
+            {
+                rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+                AssetDatabase.CreateAsset(rendererData, rendererPath);
+            }
+
+            // Locate URP's built-in PostProcessData asset so ACES, HDR Bloom, Motion Blur & Split Toning run cleanly
+            if (rendererData.postProcessData == null)
+            {
+                string[] ppGuids = AssetDatabase.FindAssets("t:PostProcessData");
+                foreach (var guid in ppGuids)
+                {
+                    var pp = AssetDatabase.LoadAssetAtPath<PostProcessData>(AssetDatabase.GUIDToAssetPath(guid));
+                    if (pp != null)
+                    {
+                        rendererData.postProcessData = pp;
+                        break;
+                    }
+                }
+            }
+            EditorUtility.SetDirty(rendererData);
+
+            var urpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(pipelinePath);
+            if (urpAsset == null)
+            {
+                urpAsset = UniversalRenderPipelineAsset.Create(rendererData);
+                AssetDatabase.CreateAsset(urpAsset, pipelinePath);
+            }
+
+            // Configure AAA URP settings safely via SerializedObject across all Unity 6 URP 17 versions
+            var urpSO = new SerializedObject(urpAsset);
+            void SetBool(string prop, bool val) { var p = urpSO.FindProperty(prop); if (p != null) p.boolValue = val; }
+            void SetInt(string prop, int val) { var p = urpSO.FindProperty(prop); if (p != null) p.intValue = val; }
+            void SetFloat(string prop, float val) { var p = urpSO.FindProperty(prop); if (p != null) p.floatValue = val; }
+
+            var listProp = urpSO.FindProperty("m_RendererDataList");
+            if (listProp != null)
+            {
+                if (listProp.arraySize == 0) listProp.arraySize = 1;
+                listProp.GetArrayElementAtIndex(0).objectReferenceValue = rendererData;
+            }
+            SetInt("m_DefaultRendererIndex", 0);
+            SetBool("m_SupportsHDR", true);
+            SetInt("m_MSAA", 4);
+            SetFloat("m_RenderScale", 1.0f);
+            SetBool("m_RequireDepthTexture", true);
+            SetBool("m_RequireOpaqueTexture", true);
+            SetInt("m_MainLightRenderingMode", 1);          // PerPixel
+            SetBool("m_MainLightShadowsSupported", true);
+            SetInt("m_MainLightShadowmapResolution", 2048);
+            SetInt("m_AdditionalLightsRenderingMode", 1);   // PerPixel (Campfire + HoloMap + Crystals)
+            SetInt("m_AdditionalLightsPerObjectLimit", 4);
+            SetBool("m_AdditionalLightShadowsSupported", true);
+            SetFloat("m_ShadowDistance", 75f);
+            SetInt("m_ShadowCascadeCount", 4);
+            SetBool("m_SoftShadowsSupported", true);
+            SetBool("m_ReflectionProbeBlending", true);
+            SetBool("m_ReflectionProbeBoxProjection", true);
+            urpSO.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(urpAsset);
+
+            // Activate URP globally across GraphicsSettings AND every QualitySettings level
+            GraphicsSettings.defaultRenderPipeline = urpAsset;
+            int prevQuality = QualitySettings.GetQualityLevel();
+            int levelCount = QualitySettings.names.Length;
+            for (int q = 0; q < levelCount; q++)
+            {
+                QualitySettings.SetQualityLevel(q, false);
+                QualitySettings.renderPipeline = urpAsset;
+            }
+            if (prevQuality >= 0 && prevQuality < levelCount)
+            {
+                QualitySettings.SetQualityLevel(prevQuality, true);
+            }
+
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[RELICFALL] Activated Unity 6 URP 17 Pipeline Asset ({pipelinePath}) across GraphicsSettings & {levelCount} Quality levels.");
         }
 
         private static void ConfigureArtImportSettings()
@@ -768,26 +862,25 @@ namespace Relicfall.EditorTools
             hl.intensity = 12f;
             hl.range = 11f;
 
-            // Distant Canyon Monolith Arches & Glowing Emerald Aether Crystals for horizon depth
+            // Distant Canyon Silhouettes framing left & right edges (leaving golden sun open behind hero)
             Vector3[] pillarPositions =
             {
-                new(-9.5f, 3.8f, -9.5f), new(-5.2f, 2.9f, -12.5f),
-                new(6.8f, 4.2f, -11.0f), new(11.5f, 5.1f, -8.5f),
-                new(0.2f, 3.4f, -15.5f)
+                new(-14.5f, 3.6f, -15.0f), new(-9.2f, 2.4f, -18.5f),
+                new(10.2f, 2.8f, -18.0f),  new(15.5f, 4.2f, -14.5f)
             };
             for (int i = 0; i < pillarPositions.Length; i++)
             {
                 var p = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 p.name = $"CanyonBackdrop_Monolith_{i}";
                 p.transform.position = pillarPositions[i];
-                p.transform.rotation = Quaternion.Euler(0f, i * 28f, (i % 2 == 0 ? 5f : -6f));
-                p.transform.localScale = new Vector3(2.4f + (i % 3) * 0.7f, pillarPositions[i].y * 2.1f, 2.2f);
+                p.transform.rotation = Quaternion.Euler(0f, i * 32f, (i % 2 == 0 ? 7f : -8f));
+                p.transform.localScale = new Vector3(2.2f, pillarPositions[i].y * 1.9f, 2.0f);
                 p.GetComponent<Renderer>().sharedMaterial = i % 2 == 0 ? mats.sandstoneMat : mats.bossMat;
             }
 
             Vector3[] crystalPositions =
             {
-                new(-4.8f, 0.7f, -4.6f), new(5.4f, 0.85f, -5.2f), new(-1.2f, 0.55f, -6.4f)
+                new(-4.8f, 0.7f, -4.6f), new(5.4f, 0.85f, -5.2f), new(-2.8f, 0.55f, -7.2f)
             };
             for (int i = 0; i < crystalPositions.Length; i++)
             {
