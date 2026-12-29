@@ -7,20 +7,26 @@ using UnityEngine.UIElements;
 namespace Relicfall.UI
 {
     /// <summary>
-    /// Drives the Hangar UI Toolkit document, applying mobile Safe Area insets,
-    /// binding Hero portraits, syncing offline Fuel Cells/Tokens/Shards,
-    /// orchestrating HangarCameraDirector orbits, and launching offline Combat scenes.
+    /// Full interactive Hangar UI Controller:
+    /// - Live 3D Hero preview stage with smooth rotation
+    /// - Interactive HEROES, ARMORY FORGE, FRONTIER MAP, and SUPPLY VAULT (IAP) drawers
+    /// - Mobile Safe Area binding + offline Fuel Cells / Tokens / Shards sync
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class HangarUIController : MonoBehaviour
     {
         [SerializeField] private HeroConfigSO[] heroRoster;
+        [SerializeField] private LevelConfigSO[] allLevels;
         [SerializeField] private LevelConfigSO defaultLevel;
         [SerializeField] private HangarCameraDirector cameraDirector;
         [SerializeField] private Transform heroStageMount;
 
         private UIDocument _doc;
         private GameObject _spawnedHeroPreview;
+        private HeroClassId _previewedHeroId = (HeroClassId)(-1);
+        private HangarFocusView _activeTab = HangarFocusView.Hub;
+        private LevelConfigSO _selectedLevel;
+
         private Label _levelLabel;
         private Label _heroNameLabel;
         private Label _fuelLabel;
@@ -28,9 +34,12 @@ namespace Relicfall.UI
         private Label _shardLabel;
         private Label _offlineBadge;
         private VisualElement _portraitEl;
+        private VisualElement _drawerMount;
+        private Button _deployBtn;
 
         private void OnEnable()
         {
+            _selectedLevel = defaultLevel != null ? defaultLevel : (allLevels != null && allLevels.Length > 0 ? allLevels[0] : null);
             _doc = GetComponent<UIDocument>();
             var root = _doc.rootVisualElement;
             ApplySafeArea(root.Q<VisualElement>("SafeAreaRoot"));
@@ -42,23 +51,26 @@ namespace Relicfall.UI
             _shardLabel = root.Q<Label>("ShardValue");
             _offlineBadge = root.Q<Label>("OfflineStatusBadge");
             _portraitEl = root.Q<VisualElement>("HeroPortrait");
+            _drawerMount = root.Q<VisualElement>("DrawerMount");
+            _deployBtn = root.Q<Button>("DeployRunBtn");
 
             root.Q<Button>("ClassHunterBtn")?.RegisterCallback<ClickEvent>(_ => SelectHero(HeroClassId.Hunter));
             root.Q<Button>("ClassVanguardBtn")?.RegisterCallback<ClickEvent>(_ => SelectHero(HeroClassId.Vanguard));
             root.Q<Button>("ClassReconBtn")?.RegisterCallback<ClickEvent>(_ => SelectHero(HeroClassId.Recon));
             root.Q<Button>("ClassTechBtn")?.RegisterCallback<ClickEvent>(_ => SelectHero(HeroClassId.Tech));
 
-            root.Q<Button>("NavHangarBtn")?.RegisterCallback<ClickEvent>(_ => SwitchCamera(HangarFocusView.Hub));
-            root.Q<Button>("NavHeroesBtn")?.RegisterCallback<ClickEvent>(_ => SwitchCamera(HangarFocusView.Heroes));
-            root.Q<Button>("NavArmoryBtn")?.RegisterCallback<ClickEvent>(_ => SwitchCamera(HangarFocusView.Armory));
-            root.Q<Button>("NavMapBtn")?.RegisterCallback<ClickEvent>(_ => SwitchCamera(HangarFocusView.FrontierMap));
-            root.Q<Button>("NavVaultBtn")?.RegisterCallback<ClickEvent>(_ => SwitchCamera(HangarFocusView.SupplyVault));
-            root.Q<Button>("DeployRunBtn")?.RegisterCallback<ClickEvent>(_ => DeploySelectedRun());
+            root.Q<Button>("NavHangarBtn")?.RegisterCallback<ClickEvent>(_ => SwitchTab(HangarFocusView.Hub));
+            root.Q<Button>("NavHeroesBtn")?.RegisterCallback<ClickEvent>(_ => SwitchTab(HangarFocusView.Heroes));
+            root.Q<Button>("NavArmoryBtn")?.RegisterCallback<ClickEvent>(_ => SwitchTab(HangarFocusView.Armory));
+            root.Q<Button>("NavMapBtn")?.RegisterCallback<ClickEvent>(_ => SwitchTab(HangarFocusView.FrontierMap));
+            root.Q<Button>("NavVaultBtn")?.RegisterCallback<ClickEvent>(_ => SwitchTab(HangarFocusView.SupplyVault));
+            _deployBtn?.RegisterCallback<ClickEvent>(_ => DeploySelectedRun());
 
             if (GameBootstrap.Instance?.SaveService != null)
             {
                 GameBootstrap.Instance.SaveService.OnSaveChanged += RefreshUI;
             }
+            GameBootstrap.Instance?.AudioDirector?.SetMusicState(MusicStemState.HangarAmbient, 0.6f);
             RefreshUI();
         }
 
@@ -70,10 +82,20 @@ namespace Relicfall.UI
             }
         }
 
-        private void SwitchCamera(HangarFocusView view)
+        private void Update()
         {
+            if (_spawnedHeroPreview != null)
+            {
+                _spawnedHeroPreview.transform.Rotate(0f, 12f * Time.unscaledDeltaTime, 0f, Space.World);
+            }
+        }
+
+        private void SwitchTab(HangarFocusView view)
+        {
+            _activeTab = view;
             GameBootstrap.Instance?.AudioDirector?.PlayUIClick();
             cameraDirector?.FocusView(view);
+            RefreshUI();
         }
 
         private void SelectHero(HeroClassId classId)
@@ -87,19 +109,19 @@ namespace Relicfall.UI
 
         private void DeploySelectedRun()
         {
-            if (defaultLevel == null) return;
+            var target = _selectedLevel != null ? _selectedLevel : defaultLevel;
+            if (target == null) return;
             var bootstrap = GameBootstrap.Instance;
             if (bootstrap == null) return;
 
-            if (!bootstrap.SaveService.TryConsumeFuel(defaultLevel.fuelCellCost))
+            if (!bootstrap.SaveService.TryConsumeFuel(target.fuelCellCost))
             {
-                Debug.Log("[HangarUI] Not enough Fuel Cells — prompt Vault refill or offline wait.");
-                SwitchCamera(HangarFocusView.SupplyVault);
+                SwitchTab(HangarFocusView.SupplyVault);
                 return;
             }
 
-            bootstrap.AudioDirector?.PlayUIClick();
-            bootstrap.BiomeLoader?.LoadSceneOffline(defaultLevel.sceneName);
+            bootstrap.AudioDirector?.PlayCritImpact();
+            bootstrap.BiomeLoader?.LoadSceneOffline(target.sceneName);
         }
 
         private void RefreshUI()
@@ -118,6 +140,10 @@ namespace Relicfall.UI
                 bool online = GameBootstrap.Instance?.IAPService?.IsOnline ?? false;
                 _offlineBadge.text = online ? "ONLINE • READY" : "OFFLINE READY";
             }
+            if (_deployBtn != null && _selectedLevel != null)
+            {
+                _deployBtn.text = $"DEPLOY {_selectedLevel.zoneCode}\n{_selectedLevel.estimatedDurationLabel} • {_selectedLevel.fuelCellCost} CELL";
+            }
 
             if (_portraitEl != null && activeHero != null && activeHero.portraitSprite != null)
             {
@@ -125,13 +151,176 @@ namespace Relicfall.UI
             }
 
             SpawnSculptedHeroPreview(activeHero);
+            RebuildActiveDrawer(save, activeHero);
+        }
+
+        private void RebuildActiveDrawer(PlayerSaveData save, HeroConfigSO activeHero)
+        {
+            if (_drawerMount == null) return;
+            _drawerMount.Clear();
+            if (_activeTab == HangarFocusView.Hub) return;
+
+            var panel = new VisualElement();
+            panel.AddToClassList("glass-panel");
+            panel.style.width = 480;
+            panel.style.maxHeight = 460;
+            panel.style.paddingLeft = 18;
+            panel.style.paddingRight = 18;
+            panel.style.paddingTop = 14;
+            panel.style.paddingBottom = 14;
+
+            var scroll = new ScrollView();
+            panel.Add(scroll);
+
+            if (_activeTab == HangarFocusView.Heroes && activeHero != null)
+            {
+                AddHeading(scroll, $"{activeHero.heroName} — {activeHero.heroTitle}", activeHero.lore);
+                AddStatLine(scroll, $"HP: {activeHero.baseMaxHp}   ATK: {activeHero.baseAttack}   DEF: {activeHero.baseDefense}   CRIT: {Mathf.RoundToInt(activeHero.baseCritRate * 100)}%");
+                if (activeHero.skills != null)
+                {
+                    foreach (var s in activeHero.skills)
+                    {
+                        if (string.IsNullOrEmpty(s.displayName)) continue;
+                        AddStatLine(scroll, $"[{s.displayName}] ({s.cooldownSec:0.#}s CD) — {s.description}");
+                    }
+                }
+            }
+            else if (_activeTab == HangarFocusView.Armory)
+            {
+                AddHeading(scroll, "RELIC ARMORY & FORGE", $"Aether Shards Available: {save.aetherShards:N0}");
+                var saveSvc = GameBootstrap.Instance.SaveService;
+                foreach (var item in save.inventory)
+                {
+                    int cost = saveSvc.GetUpgradeCost(item);
+                    var row = new VisualElement();
+                    row.style.flexDirection = FlexDirection.Row;
+                    row.style.justifyContent = Justify.SpaceBetween;
+                    row.style.alignItems = Align.Center;
+                    row.style.marginBottom = 8;
+                    row.style.paddingBottom = 6;
+                    row.style.borderBottomWidth = 1;
+                    row.style.borderBottomColor = new Color(1f, 1f, 1f, 0.1f);
+
+                    var info = new Label($"{item.displayName} (LVL {item.level})\nATK +{item.atkBonus}  HP +{item.hpBonus}  DEF +{item.defBonus}");
+                    info.style.fontSize = 12;
+                    info.style.color = new Color(0.95f, 0.96f, 0.98f);
+
+                    var btn = new Button(() =>
+                    {
+                        if (saveSvc.TryUpgradeGear(item.instanceId))
+                        {
+                            GameBootstrap.Instance.AudioDirector?.PlayPerfectDodge();
+                        }
+                    }) { text = $"FORGE ({cost})" };
+                    btn.AddToClassList("class-btn");
+                    btn.style.height = 34;
+                    btn.style.width = 115;
+
+                    row.Add(info);
+                    row.Add(btn);
+                    scroll.Add(row);
+                }
+            }
+            else if (_activeTab == HangarFocusView.FrontierMap)
+            {
+                AddHeading(scroll, "FRONTIER EXPEDITION MAP", "Select a Sector & Zone to Deploy Offline");
+                var levels = allLevels != null && allLevels.Length > 0 ? allLevels : (defaultLevel != null ? new[] { defaultLevel } : System.Array.Empty<LevelConfigSO>());
+                foreach (var lvl in levels)
+                {
+                    if (lvl == null) continue;
+                    var btn = new Button(() =>
+                    {
+                        _selectedLevel = lvl;
+                        GameBootstrap.Instance?.AudioDirector?.PlayUIClick();
+                        RefreshUI();
+                    })
+                    {
+                        text = $"{lvl.zoneCode} — {lvl.levelName}  |  BOSS: {lvl.colossusBoss.displayName}"
+                    };
+                    btn.AddToClassList("class-btn");
+                    if (_selectedLevel == lvl) btn.AddToClassList("class-btn--active");
+                    btn.style.height = 42;
+                    scroll.Add(btn);
+                }
+            }
+            else if (_activeTab == HangarFocusView.SupplyVault)
+            {
+                AddHeading(scroll, "FRONTIER SUPPLY VAULT", $"Revive Cores Owned: {save.reviveCores} • StoreKit 2 / Play Billing");
+                foreach (var prod in MonetizationIAPService.Catalog)
+                {
+                    var row = new VisualElement();
+                    row.style.flexDirection = FlexDirection.Row;
+                    row.style.justifyContent = Justify.SpaceBetween;
+                    row.style.alignItems = Align.Center;
+                    row.style.marginBottom = 8;
+
+                    var lbl = new Label($"{prod.title}\n{prod.subtitle}");
+                    lbl.style.fontSize = 12;
+                    lbl.style.color = new Color(0.95f, 0.96f, 0.98f);
+                    lbl.style.whiteSpace = WhiteSpace.Normal;
+                    lbl.style.maxWidth = 280;
+
+                    var buyBtn = new Button(() =>
+                    {
+                        GameBootstrap.Instance?.IAPService?.PurchaseProduct(prod.productId);
+                        GameBootstrap.Instance?.AudioDirector?.PlayPerfectDodge();
+                    }) { text = prod.fallbackPrice };
+                    buyBtn.AddToClassList("class-btn");
+                    buyBtn.AddToClassList("class-btn--active");
+                    buyBtn.style.height = 36;
+                    buyBtn.style.width = 96;
+
+                    row.Add(lbl);
+                    row.Add(buyBtn);
+                    scroll.Add(row);
+                }
+            }
+
+            _drawerMount.Add(panel);
+        }
+
+        private static void AddHeading(VisualElement parent, string title, string sub)
+        {
+            var h = new Label(title);
+            h.style.fontSize = 16;
+            h.style.unityFontStyleAndWeight = FontStyle.Bold;
+            h.style.color = new Color(0.90f, 0.72f, 0.42f);
+            h.style.marginBottom = 3;
+            parent.Add(h);
+
+            if (!string.IsNullOrEmpty(sub))
+            {
+                var p = new Label(sub);
+                p.style.fontSize = 11;
+                p.style.color = new Color(0.62f, 0.68f, 0.76f);
+                p.style.whiteSpace = WhiteSpace.Normal;
+                p.style.marginBottom = 10;
+                parent.Add(p);
+            }
+        }
+
+        private static void AddStatLine(VisualElement parent, string text)
+        {
+            var l = new Label(text);
+            l.style.fontSize = 12;
+            l.style.color = new Color(0.92f, 0.95f, 0.98f);
+            l.style.whiteSpace = WhiteSpace.Normal;
+            l.style.marginBottom = 6;
+            parent.Add(l);
         }
 
         private void SpawnSculptedHeroPreview(HeroConfigSO hero)
         {
-            if (heroStageMount == null || hero == null || hero.sculptedHeroPrefab == null) return;
+            if (heroStageMount == null || hero == null) return;
+            if (_previewedHeroId == hero.classId && _spawnedHeroPreview != null) return;
+
+            _previewedHeroId = hero.classId;
             if (_spawnedHeroPreview != null) Destroy(_spawnedHeroPreview);
-            _spawnedHeroPreview = Instantiate(hero.sculptedHeroPrefab, heroStageMount.position, heroStageMount.rotation, heroStageMount);
+
+            if (hero.sculptedHeroPrefab != null)
+            {
+                _spawnedHeroPreview = Instantiate(hero.sculptedHeroPrefab, heroStageMount.position, heroStageMount.rotation, heroStageMount);
+            }
         }
 
         private HeroConfigSO FindHeroConfig(HeroClassId id)

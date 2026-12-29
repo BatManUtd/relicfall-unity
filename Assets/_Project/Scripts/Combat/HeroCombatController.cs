@@ -14,9 +14,9 @@ namespace Relicfall.Combat
     }
 
     /// <summary>
-    /// Frame-accurate mobile/tablet Action RPG Hero Controller.
-    /// Supports Virtual Thumbstick, Bluetooth Gamepads, and Keyboard; features Auto-Target Assist,
-    /// 3-Hit Combo Chains, Hit-Stop Freeze, Perfect Dodge Slow-Motion, 3 Skills, and Ultimate Overdrive.
+    /// Frame-accurate mobile/tablet Action RPG Hero Controller with procedural slash/shockwave VFX,
+    /// responsive run/swing motion, Auto-Target Assist, 3-Hit Combos, Hit-Stop, Perfect Dodge Slow-Mo,
+    /// 3 Class Skills, and Ultimate Overdrive.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class HeroCombatController : MonoBehaviour
@@ -30,7 +30,7 @@ namespace Relicfall.Combat
         public int CurrentHp { get; private set; }
         public int MaxHp { get; private set; }
         public int CurrentShield { get; private set; }
-        public float UltimateCharge { get; private set; } = 30f; // 0..100
+        public float UltimateCharge { get; private set; } = 35f;
         public int ComboCount { get; private set; }
         public int MaxCombo { get; private set; }
         public float[] SkillCooldowns { get; } = new float[3];
@@ -43,12 +43,11 @@ namespace Relicfall.Combat
 
         private CharacterController _cc;
         private Vector2 _moveInput;
-        private int _attackPower;
-        private int _defense;
-        private float _moveSpeed;
-        private float _critRate;
+        private int _attackPower = 140;
+        private int _defense = 50;
+        private float _moveSpeed = 9.8f;
+        private float _critRate = 0.25f;
 
-        // Augment accumulators
         private float _atkBonusMult;
         private float _spdBonusMult;
         private float _critBonusAdd;
@@ -56,7 +55,6 @@ namespace Relicfall.Combat
         private float _lifesteal;
         private float _ultChargeMult = 1f;
 
-        // Combat state timers
         private int _comboIndex;
         private float _comboResetTimer;
         private float _comboRankTimer;
@@ -64,8 +62,10 @@ namespace Relicfall.Combat
         private float _dodgeCooldown;
         private float _dodgeTimer;
         private float _invulnTimer;
+        private float _swingVisualTimer;
         private Vector3 _dodgeDir;
         private bool _isDowned;
+        private Transform _visualChild;
 
         private static readonly int AnimMoveSpeed = Animator.StringToHash("MoveSpeed");
         private static readonly int AnimAttackIdx = Animator.StringToHash("ComboIndex");
@@ -75,6 +75,7 @@ namespace Relicfall.Combat
         private void Awake()
         {
             _cc = GetComponent<CharacterController>();
+            if (transform.childCount > 0) _visualChild = transform.GetChild(0);
         }
 
         public void InitializeHero(HeroConfigSO config, int bonusHp, int bonusAtk, int bonusDef, float bonusCrit)
@@ -87,7 +88,7 @@ namespace Relicfall.Combat
             _defense = config.baseDefense + bonusDef;
             _moveSpeed = config.moveSpeed;
             _critRate = Mathf.Clamp(config.baseCritRate + bonusCrit, 0.05f, 0.85f);
-            UltimateCharge = 30f;
+            UltimateCharge = 35f;
             _isDowned = false;
             OnStatsUpdated?.Invoke();
         }
@@ -113,6 +114,7 @@ namespace Relicfall.Combat
                 CurrentHp = Mathf.Min(MaxHp, CurrentHp + heal);
                 OnFloatingNumber?.Invoke(transform.position + Vector3.up * 2f, heal, false, true);
             }
+            SpawnShockwaveVfx(transform.position, new Color(0.25f, 0.95f, 0.66f), 5.5f);
             OnStatsUpdated?.Invoke();
         }
 
@@ -123,6 +125,7 @@ namespace Relicfall.Combat
             CurrentShield = Mathf.RoundToInt(MaxHp * 0.35f);
             UltimateCharge = 100f;
             _invulnTimer = 2.0f;
+            SpawnShockwaveVfx(transform.position, new Color(1f, 0.72f, 0.2f), 8.5f);
             OnStatusCallout?.Invoke("REVIVE OVERDRIVE!");
             GameBootstrap.Instance?.AudioDirector?.PlayUltimate();
             OnCameraImpulse?.Invoke(0.75f);
@@ -133,10 +136,11 @@ namespace Relicfall.Combat
         {
             if (_isDowned || _attackCooldown > 0f || heroConfig == null) return;
 
-            SnapToNearestTarget(11f);
+            SnapToNearestTarget(12f);
             _comboIndex = (_comboIndex + 1) % 3;
             _comboResetTimer = 1.2f;
-            _attackCooldown = heroConfig.isRanged ? 0.24f : 0.28f;
+            _attackCooldown = heroConfig.isRanged ? 0.24f : 0.27f;
+            _swingVisualTimer = 0.22f;
 
             if (animator != null)
             {
@@ -144,20 +148,25 @@ namespace Relicfall.Combat
                 animator.SetTrigger(AnimAttackTrig);
             }
 
+            // Forward combat micro-lunge + glowing Slash Arc VFX
+            if (!heroConfig.isRanged) _cc.Move(transform.forward * 0.55f);
+            Color arcColor = _comboIndex == 2 ? heroConfig.accentEnergyColor : heroConfig.primaryEnergyColor;
+            SpawnSlashVfx(transform.position + Vector3.up * 1.15f + transform.forward * 1.1f, transform.rotation, arcColor, _comboIndex == 2 ? 3.8f : 2.9f);
+
             GameBootstrap.Instance?.AudioDirector?.PlaySlash(_comboIndex);
             float mult = _comboIndex == 2 ? 1.55f : (_comboIndex == 1 ? 1.18f : 1.0f);
-            Vector3 hitOrigin = transform.position + transform.forward * (heroConfig.isRanged ? 6.5f : 2.1f);
-            float radius = heroConfig.isRanged ? 3.5f : (_comboIndex == 2 ? 3.8f : 3.1f);
-            DealAreaDamage(hitOrigin, radius, mult, 9f);
+            Vector3 hitOrigin = transform.position + transform.forward * (heroConfig.isRanged ? 5.5f : 2.1f);
+            float radius = heroConfig.isRanged ? 4.0f : (_comboIndex == 2 ? 4.2f : 3.4f);
+            DealAreaDamage(hitOrigin, radius, mult, 10f);
         }
 
         public void TriggerDodge()
         {
             if (_isDowned || _dodgeCooldown > 0f) return;
 
-            _dodgeCooldown = 1.05f;
+            _dodgeCooldown = 1.0f;
             _dodgeTimer = 0.22f;
-            _invulnTimer = 0.36f;
+            _invulnTimer = 0.38f;
 
             _dodgeDir = _moveInput.sqrMagnitude > 0.04f
                 ? new Vector3(_moveInput.x, 0f, _moveInput.y).normalized
@@ -166,59 +175,62 @@ namespace Relicfall.Combat
 
             if (animator != null) animator.SetTrigger(AnimDodgeTrig);
 
-            // Detect Perfect Dodge inside any telegraph >= 45% charged
             bool perfect = false;
             foreach (var hazard in FindObjectsByType<TelegraphHazard>(FindObjectsSortMode.None))
             {
                 float d = Vector3.Distance(transform.position, hazard.transform.position);
-                if (d <= hazard.Radius + 1.15f && hazard.NormalizedProgress >= 0.45f)
+                if (d <= hazard.Radius + 1.25f && hazard.NormalizedProgress >= 0.42f)
                 {
                     perfect = true;
                     break;
                 }
             }
 
+            SpawnShockwaveVfx(transform.position, perfect ? new Color(0.21f, 0.92f, 1f) : heroConfig.primaryEnergyColor, perfect ? 5.2f : 2.4f);
             if (perfect)
             {
-                UltimateCharge = Mathf.Min(100f, UltimateCharge + 18f);
+                UltimateCharge = Mathf.Min(100f, UltimateCharge + 20f);
                 OnStatusCallout?.Invoke("PERFECT DODGE!");
                 GameBootstrap.Instance?.AudioDirector?.PlayPerfectDodge();
                 StartCoroutine(TimeDilationRoutine(0.32f, 0.42f));
                 OnStatsUpdated?.Invoke();
             }
+            else
+            {
+                GameBootstrap.Instance?.AudioDirector?.PlaySlash(0);
+            }
         }
 
         public void TriggerSkill(int slot)
         {
-            if (_isDowned || heroConfig == null || slot < 0 || slot >= heroConfig.skills.Length) return;
+            if (_isDowned || heroConfig == null || slot < 0 || slot >= 3) return;
             if (SkillCooldowns[slot] > 0f) return;
 
-            var skill = heroConfig.skills[slot];
-            SkillCooldowns[slot] = Mathf.Max(1.5f, skill.cooldownSec * (1f - _cdReduction));
+            bool hasDef = heroConfig.skills != null && slot < heroConfig.skills.Length && !string.IsNullOrEmpty(heroConfig.skills[slot].skillId);
+            float baseCd = hasDef ? Mathf.Max(2.5f, heroConfig.skills[slot].cooldownSec) : (4.5f + slot * 2.0f);
+            float dmgMult = hasDef ? Mathf.Max(1.8f, heroConfig.skills[slot].damageMultiplier) : (2.2f + slot * 0.45f);
+            float aoe = hasDef ? Mathf.Max(3.5f, heroConfig.skills[slot].aoeRadius) : (4.2f + slot * 0.7f);
+            Color tint = hasDef && heroConfig.skills[slot].energyTint.a > 0.01f ? heroConfig.skills[slot].energyTint : heroConfig.primaryEnergyColor;
 
-            SnapToNearestTarget(skill.range + 3f);
-            if (animator != null && !string.IsNullOrEmpty(skill.animatorTrigger))
-            {
-                animator.SetTrigger(skill.animatorTrigger);
-            }
-            if (skill.vfxPrefab != null)
-            {
-                Instantiate(skill.vfxPrefab, transform.position + transform.forward * 1.4f, transform.rotation);
-            }
+            SkillCooldowns[slot] = Mathf.Max(1.5f, baseCd * (1f - _cdReduction));
+            _swingVisualTimer = 0.3f;
 
-            if (skill.deliveryType == SkillDeliveryType.DashSlash || skill.deliveryType == SkillDeliveryType.ShieldBash)
+            SnapToNearestTarget(12f);
+            if (slot == 0)
             {
-                _invulnTimer = Mathf.Max(_invulnTimer, 0.3f);
-                _cc.Move(transform.forward * Mathf.Min(5f, skill.range * 0.7f));
-                if (skill.deliveryType == SkillDeliveryType.ShieldBash)
-                {
-                    CurrentShield = Mathf.Min(Mathf.RoundToInt(MaxHp * 0.45f), CurrentShield + Mathf.RoundToInt(MaxHp * 0.22f));
-                }
+                _invulnTimer = Math.Max(_invulnTimer, 0.3f);
+                _cc.Move(transform.forward * 4.2f);
+            }
+            else if (slot == 2)
+            {
+                CurrentShield = Mathf.Min(Mathf.RoundToInt(MaxHp * 0.45f), CurrentShield + Mathf.RoundToInt(MaxHp * 0.22f));
             }
 
-            DealAreaDamage(transform.position + transform.forward * 1.5f, skill.aoeRadius, skill.damageMultiplier, 24f);
+            SpawnSlashVfx(transform.position + Vector3.up * 1.25f, transform.rotation, tint, aoe);
+            SpawnShockwaveVfx(transform.position, tint, aoe);
+            DealAreaDamage(transform.position + transform.forward * 1.4f, aoe, dmgMult, 26f);
             GameBootstrap.Instance?.AudioDirector?.PlayCritImpact();
-            OnCameraImpulse?.Invoke(0.38f);
+            OnCameraImpulse?.Invoke(0.42f);
             OnStatsUpdated?.Invoke();
         }
 
@@ -227,24 +239,24 @@ namespace Relicfall.Combat
             if (_isDowned || heroConfig == null || UltimateCharge < 100f) return;
 
             UltimateCharge = 0f;
-            _invulnTimer = 1.25f;
-            var ult = heroConfig.ultimateSkill;
-            SnapToNearestTarget(ult.range);
+            _invulnTimer = 1.3f;
+            _swingVisualTimer = 0.5f;
+            SnapToNearestTarget(14f);
 
-            if (animator != null && !string.IsNullOrEmpty(ult.animatorTrigger))
-            {
-                animator.SetTrigger(ult.animatorTrigger);
-            }
-            if (ult.vfxPrefab != null)
-            {
-                Instantiate(ult.vfxPrefab, transform.position, transform.rotation);
-            }
+            string ultName = !string.IsNullOrEmpty(heroConfig.ultimateSkill.displayName)
+                ? heroConfig.ultimateSkill.displayName
+                : "HELIOS OVERDRIVE";
+            float ultMult = heroConfig.ultimateSkill.damageMultiplier > 1f ? heroConfig.ultimateSkill.damageMultiplier : 6.5f;
+            float ultRadius = heroConfig.ultimateSkill.aoeRadius > 2f ? heroConfig.ultimateSkill.aoeRadius : 8.8f;
 
-            OnStatusCallout?.Invoke(ult.displayName);
+            SpawnShockwaveVfx(transform.position, new Color(1f, 0.72f, 0.18f), ultRadius);
+            SpawnSlashVfx(transform.position + Vector3.up * 1.5f, transform.rotation, new Color(0.21f, 0.92f, 1f), ultRadius * 0.85f);
+
+            OnStatusCallout?.Invoke($"{ultName} UNLEASHED!");
             GameBootstrap.Instance?.AudioDirector?.PlayUltimate();
-            OnCameraImpulse?.Invoke(0.9f);
-            StartCoroutine(TimeDilationRoutine(0.12f, 0.08f));
-            DealAreaDamage(transform.position + transform.forward * 2.5f, ult.aoeRadius, ult.damageMultiplier, 55f);
+            OnCameraImpulse?.Invoke(0.95f);
+            StartCoroutine(TimeDilationRoutine(0.15f, 0.08f));
+            DealAreaDamage(transform.position + transform.forward * 2.0f, ultRadius, ultMult, 58f);
             OnStatsUpdated?.Invoke();
         }
 
@@ -263,7 +275,7 @@ namespace Relicfall.Combat
             if (mitigated > 0)
             {
                 CurrentHp = Mathf.Max(0, CurrentHp - mitigated);
-                OnFloatingNumber?.Invoke(transform.position + Vector3.up * 2f, mitigated, false, false);
+                OnFloatingNumber?.Invoke(transform.position + Vector3.up * 2.1f, mitigated, false, false);
                 OnCameraImpulse?.Invoke(0.4f);
             }
 
@@ -283,6 +295,7 @@ namespace Relicfall.Combat
             _attackCooldown = Mathf.Max(0f, _attackCooldown - dt);
             _dodgeCooldown = Mathf.Max(0f, _dodgeCooldown - dt);
             _invulnTimer = Mathf.Max(0f, _invulnTimer - dt);
+            _swingVisualTimer = Mathf.Max(0f, _swingVisualTimer - dt);
 
             for (int i = 0; i < 3; i++)
             {
@@ -310,11 +323,11 @@ namespace Relicfall.Combat
             if (_dodgeTimer > 0f)
             {
                 _dodgeTimer -= dt;
-                velocity = _dodgeDir * (effSpeed * 2.3f);
+                velocity = _dodgeDir * (effSpeed * 2.35f);
             }
             else
             {
-                Vector3 dir = new Vector3(_moveInput.x, 0f, _moveInput.y);
+                Vector3 dir = new(_moveInput.x, 0f, _moveInput.y);
                 velocity = dir * effSpeed;
                 if (dir.sqrMagnitude > 0.01f)
                 {
@@ -325,9 +338,26 @@ namespace Relicfall.Combat
 
             velocity.y = -9.81f;
             _cc.Move(velocity * dt);
+
+            // Clamp inside combat arena radius cleanly
+            Vector2 flat = new(transform.position.x, transform.position.z);
+            if (flat.magnitude > 20f)
+            {
+                flat = flat.normalized * 20f;
+                transform.position = new Vector3(flat.x, transform.position.y, flat.y);
+            }
+
             if (animator != null)
             {
                 animator.SetFloat(AnimMoveSpeed, _moveInput.magnitude);
+            }
+            else if (_visualChild != null)
+            {
+                // Crisp procedural stride bob & combat lean when sculpted mesh has no Animator clips yet
+                float bob = _moveInput.sqrMagnitude > 0.02f ? Mathf.Abs(Mathf.Sin(Time.time * 14f)) * 0.14f : Mathf.Sin(Time.time * 2.4f) * 0.03f;
+                float swingYaw = _swingVisualTimer > 0f ? Mathf.Sin((_swingVisualTimer / 0.24f) * Mathf.PI) * (_comboIndex % 2 == 0 ? 42f : -42f) : 0f;
+                _visualChild.localPosition = new Vector3(0f, bob, 0f);
+                _visualChild.localRotation = Quaternion.Euler(_moveInput.magnitude * 8f, swingYaw, 0f);
             }
         }
 
@@ -344,10 +374,10 @@ namespace Relicfall.Combat
 
                 bool isCrit = UnityEngine.Random.value < effCrit;
                 float variance = UnityEngine.Random.Range(0.92f, 1.08f);
-                int dmg = Mathf.Max(12, Mathf.RoundToInt(effAtk * dmgMult * variance * (isCrit ? 1.75f : 1f)));
+                int dmg = Mathf.Max(14, Mathf.RoundToInt(effAtk * dmgMult * variance * (isCrit ? 1.75f : 1f)));
 
                 target.TakeDamage(dmg, isCrit, staggerAmt);
-                OnFloatingNumber?.Invoke(target.Transform.position + Vector3.up * 2.1f, dmg, isCrit, false);
+                OnFloatingNumber?.Invoke(target.Transform.position + Vector3.up * 2.2f, dmg, isCrit, false);
 
                 if (_lifesteal > 0f)
                 {
@@ -357,12 +387,12 @@ namespace Relicfall.Combat
                 ComboCount += 1;
                 MaxCombo = Mathf.Max(MaxCombo, ComboCount);
                 _comboRankTimer = 4.2f;
-                UltimateCharge = Mathf.Min(100f, UltimateCharge + (isCrit ? 5.5f : 3.5f) * _ultChargeMult);
+                UltimateCharge = Mathf.Min(100f, UltimateCharge + (isCrit ? 6.5f : 4.2f) * _ultChargeMult);
 
                 if (isCrit)
                 {
                     GameBootstrap.Instance?.AudioDirector?.PlayCritImpact();
-                    StartCoroutine(TimeDilationRoutine(0.08f, 0.04f));
+                    StartCoroutine(TimeDilationRoutine(0.12f, 0.035f));
                 }
             }
             OnStatsUpdated?.Invoke();
@@ -393,6 +423,53 @@ namespace Relicfall.Combat
                     transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
                 }
             }
+        }
+
+        private void SpawnSlashVfx(Vector3 pos, Quaternion rot, Color color, float scale)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetPositionAndRotation(pos, rot * Quaternion.Euler(78f, 0f, 0f));
+            go.transform.localScale = new Vector3(scale, scale * 0.65f, 1f);
+            var r = go.GetComponent<Renderer>();
+            var sh = Shader.Find("Relicfall/EnergySlashVFX") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var mat = new Material(sh);
+            if (mat.HasProperty("_EdgeColor")) mat.SetColor("_EdgeColor", color * 1.8f);
+            if (mat.HasProperty("_CoreColor")) mat.SetColor("_CoreColor", new Color(1.4f, 0.92f, 0.52f, 1f));
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            r.sharedMaterial = mat;
+            StartCoroutine(AnimateTransientVfx(go, 0.24f, scale * 1.4f, true));
+        }
+
+        private void SpawnShockwaveVfx(Vector3 pos, Color color, float maxRadius)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetPositionAndRotation(new Vector3(pos.x, 0.14f, pos.z), Quaternion.Euler(90f, 0f, 0f));
+            go.transform.localScale = Vector3.one * 0.6f;
+            var r = go.GetComponent<Renderer>();
+            var sh = Shader.Find("Relicfall/TelegraphRing") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var mat = new Material(sh);
+            if (mat.HasProperty("_RingColor")) mat.SetColor("_RingColor", color * 1.6f);
+            if (mat.HasProperty("_FillProgress")) mat.SetFloat("_FillProgress", 0.35f);
+            r.sharedMaterial = mat;
+            StartCoroutine(AnimateTransientVfx(go, 0.38f, maxRadius * 2f, false));
+        }
+
+        private IEnumerator AnimateTransientVfx(GameObject go, float duration, float endScale, bool spin)
+        {
+            float t = 0f;
+            Vector3 startScale = go.transform.localScale;
+            Vector3 targetScale = new(endScale, endScale, 1f);
+            while (t < duration && go != null)
+            {
+                t += Time.deltaTime;
+                float k = Mathf.Clamp01(t / duration);
+                go.transform.localScale = Vector3.Lerp(startScale, targetScale, 1f - Mathf.Pow(1f - k, 3f));
+                if (spin) go.transform.Rotate(0f, 0f, 420f * Time.deltaTime, Space.Self);
+                yield return null;
+            }
+            if (go != null) Destroy(go);
         }
 
         private IEnumerator TimeDilationRoutine(float scale, float unscaledDuration)
